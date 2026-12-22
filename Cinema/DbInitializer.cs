@@ -12,10 +12,6 @@ namespace Cinema
     {
         private static bool _seeded;
 
-        /// <summary>
-        /// Автоматически заполняет справочники Roles и BonusLevels, если в них нет записей.
-        /// Безопасно вызывать много раз.
-        /// </summary>
         public static async Task EnsureSeededAsync(bool force = false)
         {
             if (_seeded && !force) return;

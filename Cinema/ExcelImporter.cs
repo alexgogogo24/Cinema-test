@@ -16,7 +16,6 @@ namespace Cinema
         {
             Console.WriteLine("Начало импорта данных...");
 
-            // Гарантируем, что справочники Roles и BonusLevels заполнены
             await DbInitializer.EnsureSeededAsync();
 
             await ImportUsers(Path.Combine(folderPath, "Cinema_Users_import.xlsx"));
@@ -31,7 +30,6 @@ namespace Cinema
         {
             if (!File.Exists(filePath)) throw new FileNotFoundException($"Файл не найден: {filePath}");
 
-            // Гарантируем наличие справочников до начала транзакции
             await DbInitializer.EnsureSeededAsync();
 
             using var workbook = new XLWorkbook(filePath);
@@ -46,7 +44,6 @@ namespace Cinema
 
             try
             {
-                // Кеш уже существующих логинов — чтобы не дублировать пользователей при повторном запуске
                 var existingLogins = (await connection.QueryAsync<string>(
                     "SELECT login FROM dbo.Users", transaction: transaction))
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -75,7 +72,6 @@ namespace Cinema
 
                     var cardLevel = worksheet.Cell(row, 8).GetValue<string>();
 
-                    // 1 — клиент, 2 — администратор, 3 — кассир
                     var roleId = GetRoleId(roleName);
                     var bonusLevelId = GetCardLevelId(cardLevel);
 
@@ -111,7 +107,7 @@ namespace Cinema
         private static int GetRoleId(string roleName)
         {
             if (string.IsNullOrWhiteSpace(roleName))
-                return 1; // по умолчанию — клиент
+                return 1;
 
             var name = roleName.Trim().ToLowerInvariant();
 
@@ -145,12 +141,10 @@ namespace Cinema
 
             try
             {
-                // Кеш фильмов: Title -> Id
                 var movieCache = (await connection.QueryAsync<(string Title, int Id)>(
                         "SELECT title, id FROM dbo.Movies", transaction: transaction))
                     .ToDictionary(x => x.Title, x => x.Id, StringComparer.OrdinalIgnoreCase);
 
-                // Кеш залов: Name -> Id
                 var hallCache = (await connection.QueryAsync<(string Name, int Id)>(
                         "SELECT name, id FROM dbo.Halls", transaction: transaction))
                     .ToDictionary(x => x.Name, x => x.Id, StringComparer.OrdinalIgnoreCase);
@@ -179,7 +173,6 @@ namespace Cinema
                         continue;
                     }
 
-                    // Фильм: берём из кеша или создаём
                     if (!movieCache.TryGetValue(title, out int movieId))
                     {
                         movieId = await connection.QueryFirstAsync<int>(@"
@@ -198,7 +191,6 @@ namespace Cinema
                         movieCache[title] = movieId;
                     }
 
-                    // Зал: ищем по имени
                     if (string.IsNullOrWhiteSpace(hallName) || !hallCache.TryGetValue(hallName, out int hallId) || hallId == 0)
                     {
                         Console.WriteLine($"[Sessions] Строка {row}: зал '{hallName}' не найден в БД. Пропуск.");
@@ -206,7 +198,6 @@ namespace Cinema
                         continue;
                     }
 
-                    // Проверка на дубликат сеанса (тот же фильм + зал + дата + время)
                     var existingSessionId = await connection.QueryFirstOrDefaultAsync<int?>(@"
                         SELECT id FROM dbo.Sessions 
                         WHERE movie_id = @MovieId AND hall_id = @HallId 
@@ -270,12 +261,10 @@ namespace Cinema
 
             try
             {
-                // Кеш пользователей: Login -> Id
                 var userCache = (await connection.QueryAsync<(string Login, int Id)>(
                         "SELECT login, id FROM dbo.Users", transaction: transaction))
                     .ToDictionary(x => x.Login, x => x.Id, StringComparer.OrdinalIgnoreCase);
 
-                // Кеш сеансов: ключ "title|hall|yyyy-MM-dd|HH:mm:ss" -> session_id
                 var sessionCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
                 var sessionRows = await connection.QueryAsync<SessionRow>(@"
@@ -311,7 +300,6 @@ namespace Cinema
                         continue;
                     }
 
-                    // Защита от деления на ноль
                     if (count <= 0)
                     {
                         Console.WriteLine($"[Tickets] Строка {row}: count={count}. Пропуск.");
@@ -319,7 +307,6 @@ namespace Cinema
                         continue;
                     }
 
-                    // Пользователь из кеша
                     if (string.IsNullOrWhiteSpace(userLogin) || !userCache.TryGetValue(userLogin, out int userId) || userId == 0)
                     {
                         Console.WriteLine($"[Tickets] Строка {row}: пользователь '{userLogin}' не найден. Пропуск.");
@@ -327,12 +314,10 @@ namespace Cinema
                         continue;
                     }
 
-                    // Сеанс: сначала точное совпадение (фильм + зал + дата + время)
                     int sessionId = 0;
                     var key = BuildSessionKey(film, hall, dateTime.Value.Date, dateTime.Value.TimeOfDay);
                     sessionCache.TryGetValue(key, out sessionId);
 
-                    // Запасной вариант: если время в билете не указано (00:00:00) — ищем по дате
                     if (sessionId == 0)
                     {
                         var matches = (await connection.QueryAsync<int>(@"
@@ -363,11 +348,10 @@ namespace Cinema
                     }
 
                     var seats = ParseSeats(seatsRaw, count);
-                    var price = Math.Round(total / count, 2); // округление копеек
+                    var price = Math.Round(total / count, 2);
 
                     foreach (var seat in seats)
                     {
-                        // Пропуск дубликата билета (при повторном запуске импорта)
                         var exists = await connection.ExecuteScalarAsync<int>(@"
                             SELECT COUNT(1) FROM dbo.Tickets 
                             WHERE order_id = @OrderId AND session_id = @SessionId 
@@ -428,7 +412,6 @@ namespace Cinema
             return $"{(film ?? "").Trim()}|{(hall ?? "").Trim()}|{date:yyyy-MM-dd}|{time:hh\\:mm\\:ss}";
         }
 
-        /// <summary>Безопасное чтение даты из ячейки (не бросает исключений).</summary>
         private static DateTime? SafeGetDateTime(IXLCell cell)
         {
             if (cell == null || cell.IsEmpty()) return null;
@@ -438,7 +421,7 @@ namespace Cinema
                 if (cell.DataType == XLDataType.DateTime) return cell.GetDateTime();
 
                 if (cell.DataType == XLDataType.Number)
-                    return cell.GetDateTime(); // Excel-серийная дата
+                    return cell.GetDateTime(); 
 
                 if (cell.DataType == XLDataType.Text)
                 {
@@ -459,7 +442,6 @@ namespace Cinema
             var result = new List<(int, int)>();
             if (count <= 0) return result;
 
-            // Если строка пустая — всё равно возвращаем count мест-заглушек, чтобы count совпадал
             if (string.IsNullOrWhiteSpace(cellValue))
             {
                 for (int i = 0; i < count; i++) result.Add((1, 1 + i));
@@ -489,7 +471,6 @@ namespace Cinema
                 return result;
             }
 
-            // Не смогли распарсить — предупреждение и count мест-заглушек
             Console.WriteLine($"[Seats] Предупреждение: не удалось распарсить '{cellValue}'. Используются значения по умолчанию (ряд 1, места 1..{count}).");
             for (int i = 0; i < count; i++)
                 result.Add((1, 1 + i));

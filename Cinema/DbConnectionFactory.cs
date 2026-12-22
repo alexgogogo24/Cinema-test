@@ -121,7 +121,6 @@ namespace Cinema
                 if (user == null)
                     return (false, "Пользователь с таким логином не найден.", null);
 
-                // ВНИМАНИЕ: если пароли в БД хэшируются — замените сравнение (см. ниже)
                 bool passwordOk = false;
                 try
                 {
@@ -129,7 +128,6 @@ namespace Cinema
                 }
                 catch
                 {
-                    // На случай, если в БД лежит не BCrypt-хэш (старые записи)
                     passwordOk = string.Equals(user.PasswordHash, password, StringComparison.Ordinal);
                 }
 

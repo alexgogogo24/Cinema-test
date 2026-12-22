@@ -142,10 +142,8 @@ namespace Cinema
                 var passwordHash = BCrypt.Net.BCrypt.HashPassword(password);
                 var regDate = DateTime.Today;
 
-                // 1. СНАЧАЛА сохраняем в SQL Server
                 await InsertUserToDatabase(login, email, passwordHash, fullName, phone, regDate);
 
-                // 2. ПОТОМ обновляем Excel (если файл занят — предупредим, но в БД уже есть)
                 bool excelSaved = false;
                 try
                 {
@@ -158,7 +156,6 @@ namespace Cinema
                             var worksheet = workbook.Worksheet(1);
                             var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? 1;
 
-                            // Проверка дубликата в Excel
                             for (int r = 2; r <= lastRow; r++)
                             {
                                 var existingLogin = worksheet.Cell(r, 1).GetString().Trim();
@@ -253,13 +250,11 @@ namespace Cinema
         private static async Task InsertUserToDatabase(string login, string email, string passwordHash,
             string fullName, string phone, DateTime regDate)
         {
-            // Гарантируем, что справочники Roles и BonusLevels заполнены
             await DbInitializer.EnsureSeededAsync();
 
             using var connection = new SqlConnection(DbConnectionFactory.ConnectionString);
             await connection.OpenAsync();
 
-            // Проверка дубликата в БД
             var exists = await connection.ExecuteScalarAsync<int>(
                 "SELECT COUNT(1) FROM dbo.Users WHERE login = @Login",
                 new { Login = login });
@@ -267,14 +262,12 @@ namespace Cinema
             if (exists > 0)
                 throw new InvalidOperationException($"Пользователь с логином '{login}' уже существует в базе данных.");
 
-            // Ищем роль "клиент", если нет — берём первую попавшуюся или 1
             int roleId = await connection.ExecuteScalarAsync<int?>(@"
                 SELECT TOP 1 id FROM dbo.Roles 
                 WHERE LOWER(name) IN (N'клиент', N'client', N'пользователь', N'user')")
                 ?? await connection.ExecuteScalarAsync<int?>("SELECT TOP 1 id FROM dbo.Roles ORDER BY id")
                 ?? 1;
 
-            // Ищем уровень "Базовый", если нет — берём первый попавшийся id из BonusLevels
             int bonusLevelId = await connection.ExecuteScalarAsync<int?>(@"
                 SELECT TOP 1 id FROM dbo.BonusLevels 
                 WHERE LOWER(name) LIKE N'%базов%'")

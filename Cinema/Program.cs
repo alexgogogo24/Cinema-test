@@ -6,15 +6,11 @@ namespace Cinema
 {
     internal static class Program
     {
-        /// <summary>
-        /// Точка входа в приложение.
-        /// </summary>
         [STAThread]
         static void Main()
         {
             ApplicationConfiguration.Initialize();
 
-            // Автоматическое заполнение справочников Roles и BonusLevels перед стартом
             try
             {
                 DbInitializer.EnsureSeededAsync().GetAwaiter().GetResult();

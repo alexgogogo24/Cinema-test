@@ -118,16 +118,13 @@ namespace Cinema
         {
             if (control == null) return string.Empty;
 
-            // Если сам контрол является текстовым полем (TextBox / RichTextBox / MaskedTextBox)
             if (control is TextBoxBase tb)
                 return tb.Text ?? string.Empty;
 
-            // Если это обёртка — ищем внутри неё настоящий TextBox
             var innerTextBox = FindTextBox(control);
             if (innerTextBox != null)
                 return innerTextBox.Text ?? string.Empty;
 
-            // На всякий случай — стандартное свойство
             return control.Text ?? string.Empty;
         }
 
