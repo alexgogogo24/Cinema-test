@@ -177,7 +177,11 @@ namespace CinemaApp.UI
 
                 this.Text = $"Папина кассета — {movie.Title}";
                 titleLabel.Text = movie.Title;
-                infoLabel.Text = $"{movie.DurationMin} мин  |  {movie.AgeRating}  |  ★ {movie.AvgRating:0.0}";
+
+                // Выводим год выпуска (если есть), длительность, рейтинг и оценку
+                var yearPart = movie.ReleaseYear.HasValue ? $"{movie.ReleaseYear} г.  |  " : "";
+                infoLabel.Text = $"{yearPart}{movie.DurationMin} мин  |  {movie.AgeRating}  |  ★ {movie.AvgRating:0.0}";
+
                 genresLabel.Text = "Жанры: " + (string.IsNullOrWhiteSpace(movie.Genres) ? "—" : movie.Genres);
                 directorLabel.Text = "Режиссёр: " + (movie.Director ?? "—");
                 castLabel.Text = "В ролях: " + (movie.CastList ?? "—");

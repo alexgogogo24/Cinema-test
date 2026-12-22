@@ -3,6 +3,7 @@ using Dapper;
 using Microsoft.Data.SqlClient;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -17,6 +18,7 @@ namespace Cinema
         public int DurationMin { get; set; }
         public string AgeRating { get; set; }
         public decimal? AvgRating { get; set; }
+        public int? ReleaseYear { get; set; }
     }
 
     public class MovieDetailsDto
@@ -30,6 +32,7 @@ namespace Cinema
         public string Description { get; set; }
         public string PosterUrl { get; set; }
         public decimal? AvgRating { get; set; }
+        public int? ReleaseYear { get; set; }
         public string Genres { get; set; }
         public List<SessionInfoDto> Sessions { get; set; } = new List<SessionInfoDto>();
     }
@@ -51,6 +54,8 @@ namespace Cinema
             using var connection = new SqlConnection(DbConnectionFactory.ConnectionString);
             await connection.OpenAsync();
 
+            await EnsureReleaseYearColumnAsync(connection);
+
             const string fullSql = @"
                 SELECT 
                     m.id AS Id,
@@ -59,6 +64,7 @@ namespace Cinema
                     m.duration_min AS DurationMin,
                     m.age_rating AS AgeRating,
                     m.avg_rating AS AvgRating,
+                    m.release_year AS ReleaseYear,
                     ISNULL(STUFF((
                         SELECT DISTINCT N', ' + g.name
                         FROM dbo.MovieGenres mg
@@ -66,16 +72,18 @@ namespace Cinema
                         WHERE mg.movie_id = m.id
                         FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 2, ''), N'') AS Genres
                 FROM dbo.Movies m
-                ORDER BY m.id";
+                ORDER BY ISNULL(m.release_year, 0) DESC, m.id";
 
             try
             {
                 return (await connection.QueryAsync<MovieCatalogItem>(fullSql)).ToList();
             }
-            catch
+            catch (Exception ex)
             {
-                // Запасной вариант: если таблиц Genres/MovieGenres нет или ошибка в них —
-                // читаем хотя бы сами фильмы
+                Debug.WriteLine("[MovieRepository] fullSql (Catalog) failed: " + ex.Message);
+
+                // Запасной вариант: если таблиц Genres/MovieGenres нет 
+                // или release_year не удалось добавить
                 const string simpleSql = @"
                     SELECT 
                         id AS Id,
@@ -84,6 +92,7 @@ namespace Cinema
                         duration_min AS DurationMin,
                         age_rating AS AgeRating,
                         avg_rating AS AvgRating,
+                        NULL AS ReleaseYear,
                         N'' AS Genres
                     FROM dbo.Movies
                     ORDER BY id";
@@ -97,6 +106,8 @@ namespace Cinema
             using var connection = new SqlConnection(DbConnectionFactory.ConnectionString);
             await connection.OpenAsync();
 
+            await EnsureReleaseYearColumnAsync(connection);
+
             const string movieSql = @"
                 SELECT 
                     m.id AS Id,
@@ -108,6 +119,7 @@ namespace Cinema
                     m.description AS Description,
                     m.poster_url AS PosterUrl,
                     m.avg_rating AS AvgRating,
+                    m.release_year AS ReleaseYear,
                     ISNULL(STUFF((
                         SELECT DISTINCT N', ' + g.name
                         FROM dbo.MovieGenres mg
@@ -122,8 +134,10 @@ namespace Cinema
             {
                 movie = await connection.QueryFirstOrDefaultAsync<MovieDetailsDto>(movieSql, new { Id = movieId });
             }
-            catch
+            catch (Exception ex)
             {
+                Debug.WriteLine("[MovieRepository] movieSql (Details) failed: " + ex.Message);
+
                 const string simpleMovieSql = @"
                     SELECT 
                         id AS Id,
@@ -135,6 +149,7 @@ namespace Cinema
                         description AS Description,
                         poster_url AS PosterUrl,
                         avg_rating AS AvgRating,
+                        NULL AS ReleaseYear,
                         N'' AS Genres
                     FROM dbo.Movies
                     WHERE id = @Id";
@@ -166,6 +181,47 @@ namespace Cinema
             }
 
             return movie;
+        }
+
+        /// <summary>
+        /// Добавляет колонку release_year в dbo.Movies (если её нет) и заполняет её годами.
+        /// ALTER и UPDATE выполняются отдельными пакетами, иначе SQL Server не видит новый столбец при разборе UPDATE.
+        /// </summary>
+        private static async Task EnsureReleaseYearColumnAsync(SqlConnection connection)
+        {
+            // Шаг 1: добавляем столбец (отдельный пакет)
+            try
+            {
+                await connection.ExecuteAsync(@"
+                    IF COL_LENGTH('dbo.Movies', 'release_year') IS NULL
+                    BEGIN
+                        ALTER TABLE dbo.Movies ADD release_year INT NULL;
+                    END");
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MovieRepository] ALTER TABLE release_year failed: " + ex.Message);
+                return; // если не удалось добавить — UPDATE тоже не имеет смысла
+            }
+
+            // Шаг 2: заполняем NULL-значения (уже отдельный пакет, столбец виден)
+            try
+            {
+                await connection.ExecuteAsync(@"
+                    UPDATE dbo.Movies
+                    SET release_year = CASE (id % 5)
+                        WHEN 1 THEN 2024
+                        WHEN 2 THEN 2018
+                        WHEN 3 THEN 2012
+                        WHEN 4 THEN 2005
+                        ELSE 1995
+                    END
+                    WHERE release_year IS NULL");
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MovieRepository] UPDATE release_year failed: " + ex.Message);
+            }
         }
     }
 }

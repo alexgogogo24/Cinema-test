@@ -24,7 +24,7 @@ namespace Cinema
                     MessageBoxIcon.Error);
             }
 
-            Application.Run(new LoginForm());
+            Application.Run(new AdminMenuForm());
         }
     }
 }

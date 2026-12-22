@@ -18,6 +18,15 @@ namespace CinemaApp.UI
         private int scrollY = 0;
         private int maxScroll = 0;
 
+        private List<MovieCatalogItem> _allMovies = new List<MovieCatalogItem>();
+        private readonly List<FilterCheckBox> _genreCheckBoxes = new List<FilterCheckBox>();
+        private readonly List<(FilterCheckBox Box, int MinYear, int MaxYear)> _yearCheckBoxes =
+            new List<(FilterCheckBox, int, int)>();
+
+        private RoundedTextBox _searchBox;
+        private System.Windows.Forms.Timer _searchTimer;
+        private AvatarButton _profileBtn;
+
         public CatalogForm()
         {
             this.AutoScaleMode = AutoScaleMode.None;
@@ -34,6 +43,13 @@ namespace CinemaApp.UI
             this.MaximizeBox = false;
             this.DoubleBuffered = true;
 
+            _searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            _searchTimer.Tick += (s, e) =>
+            {
+                _searchTimer.Stop();
+                ApplyFilters();
+            };
+
             var titleLabel = new Label
             {
                 Text = "Папина кассета",
@@ -44,16 +60,24 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(titleLabel);
 
-            var searchBox = new RoundedTextBox
+            _searchBox = new RoundedTextBox
             {
-                PlaceholderText = "Поиск",
+                PlaceholderText = "Поиск по названию",
                 Location = new Point(385, 14),
                 Size = new Size(700, 38)
             };
-            this.Controls.Add(searchBox);
+            AttachSearchEvents(_searchBox);
+            this.Controls.Add(_searchBox);
 
-            var profileBtn = new AvatarButton { Location = new Point(1185, 10) };
-            this.Controls.Add(profileBtn);
+            // Кнопка профиля / аккаунта
+            _profileBtn = new AvatarButton { Location = new Point(1185, 10) };
+            _profileBtn.Click += ProfileBtn_Click;
+
+            // Если зашёл гость — кнопка аккаунта не работает (отключена)
+            if (UserSession.IsGuest || UserSession.UserId <= 0)
+                _profileBtn.Enabled = false;
+
+            this.Controls.Add(_profileBtn);
 
             var genresHeader = new Label
             {
@@ -76,12 +100,15 @@ namespace CinemaApp.UI
             int filterX = 12, filterY = 86, stepY = 21;
             foreach (var genre in genres)
             {
-                this.Controls.Add(new FilterCheckBox
+                var cb = new FilterCheckBox
                 {
                     Text = genre,
                     Location = new Point(filterX, filterY),
                     Size = new Size(175, 20)
-                });
+                };
+                cb.CheckedChanged += (s, e) => ApplyFilters();
+                _genreCheckBoxes.Add(cb);
+                this.Controls.Add(cb);
                 filterY += stepY;
             }
 
@@ -98,14 +125,22 @@ namespace CinemaApp.UI
             filterY += 28;
 
             string[] years = { "2026 - 2020", "2019 - 2010", "2009 - 2000", "1999 - 1990", "1989 - 1980" };
-            foreach (var year in years)
+            foreach (var yearRange in years)
             {
-                this.Controls.Add(new FilterCheckBox
+                var cb = new FilterCheckBox
                 {
-                    Text = year,
+                    Text = yearRange,
                     Location = new Point(filterX, filterY),
                     Size = new Size(175, 20)
-                });
+                };
+
+                if (TryParseYearRange(yearRange, out int minYear, out int maxYear))
+                {
+                    cb.CheckedChanged += (s, e) => ApplyFilters();
+                    _yearCheckBoxes.Add((cb, minYear, maxYear));
+                }
+
+                this.Controls.Add(cb);
                 filterY += stepY;
             }
 
@@ -142,6 +177,49 @@ namespace CinemaApp.UI
                 Font = new Font("Segoe UI", 10F)
             };
             this.Controls.Add(ticketsBtn);
+        }
+
+        // ================== КНОПКА АККАУНТА ==================
+        private async void ProfileBtn_Click(object sender, EventArgs e)
+        {
+            // Гость: кнопка не работает
+            if (UserSession.IsGuest || UserSession.UserId <= 0)
+                return;
+
+            _profileBtn.Enabled = false;
+            try
+            {
+                // Сверяемся с БД: dbo.Users + dbo.Roles
+                var role = await RoleService.GetUserRoleFromDbAsync(UserSession.UserId);
+
+                switch (role)
+                {
+                    case UserRoleType.Admin:
+                    case UserRoleType.Cashier:
+                        var adminForm = new AdminMenuForm();
+                        adminForm.Show();
+                        this.Hide();
+                        break;
+
+                    case UserRoleType.Client:
+                        var userTicketsForm = new UserTicketsForm();
+                        userTicketsForm.Show();
+                        this.Hide();
+                        break;
+
+                    case UserRoleType.Guest:
+                    default:
+                        // На случай, если пользователь был удалён из БД
+                        MessageBox.Show(this, "Не удалось определить роль пользователя в базе данных.",
+                            "Доступ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        break;
+                }
+            }
+            finally
+            {
+                if (!this.IsDisposed)
+                    _profileBtn.Enabled = true;
+            }
         }
 
         protected override async void OnLoad(EventArgs e)
@@ -192,18 +270,117 @@ namespace CinemaApp.UI
                         Genres = m.Genre,
                         DurationMin = 0,
                         AgeRating = "",
-                        AvgRating = null
+                        AvgRating = null,
+                        ReleaseYear = m.Year
                     })
                     .ToList();
             }
 
-            PopulateGrid(movies);
+            _allMovies = movies;
+            ApplyFilters();
+        }
+
+        private void ApplyFilters()
+        {
+            if (_allMovies == null) return;
+
+            IEnumerable<MovieCatalogItem> query = _allMovies;
+
+            var selectedGenres = _genreCheckBoxes
+                .Where(cb => cb.Checked)
+                .Select(cb => cb.Text?.Trim())
+                .Where(g => !string.IsNullOrWhiteSpace(g))
+                .ToList();
+
+            if (selectedGenres.Count > 0)
+                query = query.Where(movie => MatchesAnyGenre(movie.Genres, selectedGenres));
+
+            var selectedYearRanges = _yearCheckBoxes
+                .Where(x => x.Box.Checked)
+                .ToList();
+
+            if (selectedYearRanges.Count > 0)
+            {
+                query = query.Where(movie =>
+                    movie.ReleaseYear.HasValue &&
+                    selectedYearRanges.Any(range =>
+                        movie.ReleaseYear.Value >= range.MinYear &&
+                        movie.ReleaseYear.Value <= range.MaxYear));
+            }
+
+            var searchText = GetInputText(_searchBox)?.Trim();
+            if (!string.IsNullOrWhiteSpace(searchText) &&
+                !string.Equals(searchText, "Поиск по названию", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(movie =>
+                    !string.IsNullOrWhiteSpace(movie.Title) &&
+                    movie.Title.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+
+            var result = query
+                .OrderByDescending(m => m.ReleaseYear ?? int.MinValue)
+                .ThenBy(m => m.Title, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            PopulateGrid(result);
+        }
+
+        private static bool TryParseYearRange(string text, out int minYear, out int maxYear)
+        {
+            minYear = 0;
+            maxYear = 0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+
+            var parts = text.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length != 2) return false;
+
+            if (!int.TryParse(parts[0], out int a) || !int.TryParse(parts[1], out int b))
+                return false;
+
+            minYear = Math.Min(a, b);
+            maxYear = Math.Max(a, b);
+            return true;
+        }
+
+        private static bool MatchesAnyGenre(string movieGenres, List<string> selectedGenres)
+        {
+            if (string.IsNullOrWhiteSpace(movieGenres)) return false;
+
+            var parts = movieGenres
+                .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0)
+                .ToList();
+
+            return parts.Any(part =>
+                selectedGenres.Any(sel =>
+                    string.Equals(part, sel, StringComparison.OrdinalIgnoreCase)));
         }
 
         private void PopulateGrid(List<MovieCatalogItem> movies)
         {
             gridPanel.SuspendLayout();
-            gridPanel.Controls.Clear();
+            ClearGridPanel();
+
+            if (movies.Count == 0)
+            {
+                var emptyLabel = new Label
+                {
+                    Text = "Фильмы по заданным параметрам не найдены.",
+                    ForeColor = Color.FromArgb(180, 180, 180),
+                    Font = new Font("Segoe UI", 12F),
+                    AutoSize = true,
+                    Location = new Point(20, 20),
+                    BackColor = Color.FromArgb(42, 42, 42)
+                };
+                gridPanel.Controls.Add(emptyLabel);
+                gridPanel.Size = new Size(viewportPanel.Width, viewportPanel.Height);
+                maxScroll = 0;
+                scrollY = 0;
+                gridPanel.Top = 0;
+                gridPanel.ResumeLayout(true);
+                return;
+            }
 
             int posterWidth = 145;
             int posterHeight = 205;
@@ -265,12 +442,13 @@ namespace CinemaApp.UI
                 titleLbl.Click += openDetails;
                 card.Click += openDetails;
 
-                // 1) Мгновенно ставим локальный poster1..5.png (или poster{id}.png)
-                var localImg = PosterService.TryLoadLocalPoster(movie.Id, i + 1);
+                int originalIndex = _allMovies.IndexOf(movie) + 1;
+                if (originalIndex <= 0) originalIndex = i + 1;
+
+                var localImg = PosterService.TryLoadLocalPoster(movie.Id, originalIndex);
                 if (localImg != null)
                     pic.Image = localImg;
 
-                // 2) Асинхронно пробуем ссылку из БД (poster_url)
                 _ = LoadRemotePosterAsync(pic, movie);
 
                 card.Controls.Add(pic);
@@ -290,11 +468,106 @@ namespace CinemaApp.UI
             gridPanel.Invalidate();
         }
 
+        private void ClearGridPanel()
+        {
+            var oldControls = gridPanel.Controls.Cast<Control>().ToList();
+            gridPanel.Controls.Clear();
+
+            foreach (var c in oldControls)
+            {
+                foreach (var pb in FindPictureBoxes(c))
+                    pb.Image?.Dispose();
+                c.Dispose();
+            }
+        }
+
+        private static IEnumerable<PictureBox> FindPictureBoxes(Control control)
+        {
+            if (control is PictureBox pb)
+                yield return pb;
+
+            foreach (Control child in control.Controls)
+                foreach (var found in FindPictureBoxes(child))
+                    yield return found;
+        }
+
         private async Task LoadRemotePosterAsync(PictureBox pic, MovieCatalogItem movie)
         {
             var urlImg = await PosterService.LoadFromUrlAsync(movie.PosterUrl);
             if (pic.IsDisposed || urlImg == null) return;
             pic.Image = urlImg;
+        }
+
+        private void AttachSearchEvents(RoundedTextBox box)
+        {
+            if (box == null) return;
+
+            var inner = FindTextBox(box);
+            if (inner != null)
+            {
+                inner.TextChanged += (s, e) => RestartSearchTimer();
+                inner.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter)
+                    {
+                        e.SuppressKeyPress = true;
+                        _searchTimer.Stop();
+                        ApplyFilters();
+                    }
+                    else if (e.KeyCode == Keys.Escape)
+                    {
+                        inner.Text = string.Empty;
+                        _searchTimer.Stop();
+                        ApplyFilters();
+                    }
+                };
+            }
+            else
+            {
+                box.TextChanged += (s, e) => RestartSearchTimer();
+                box.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter)
+                    {
+                        _searchTimer.Stop();
+                        ApplyFilters();
+                    }
+                    else if (e.KeyCode == Keys.Escape)
+                    {
+                        box.Text = string.Empty;
+                        _searchTimer.Stop();
+                        ApplyFilters();
+                    }
+                };
+            }
+        }
+
+        private void RestartSearchTimer()
+        {
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        }
+
+        private static string GetInputText(Control control)
+        {
+            if (control == null) return string.Empty;
+            if (control is TextBoxBase tb) return tb.Text ?? string.Empty;
+
+            var inner = FindTextBox(control);
+            if (inner != null) return inner.Text ?? string.Empty;
+
+            return control.Text ?? string.Empty;
+        }
+
+        private static TextBoxBase FindTextBox(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                if (child is TextBoxBase tb) return tb;
+                var found = FindTextBox(child);
+                if (found != null) return found;
+            }
+            return null;
         }
 
         private static string FindFileUpwards(string fileName)
