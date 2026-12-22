@@ -1,3 +1,5 @@
+using System;
+using System.Windows.Forms;
 using CinemaApp.UI;
 
 namespace Cinema
@@ -5,15 +7,28 @@ namespace Cinema
     internal static class Program
     {
         /// <summary>
-        ///  The main entry point for the application.
+        /// Точка входа в приложение.
         /// </summary>
         [STAThread]
         static void Main()
         {
-            // To customize application configuration such as set high DPI settings or default font,
-            // see https://aka.ms/applicationconfiguration.
             ApplicationConfiguration.Initialize();
-            Application.Run(new SessionAddForm());
+
+            // Автоматическое заполнение справочников Roles и BonusLevels перед стартом
+            try
+            {
+                DbInitializer.EnsureSeededAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "Не удалось инициализировать справочники БД:\n" + ex.Message,
+                    "Ошибка БД",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+
+            Application.Run(new LoginForm());
         }
     }
 }

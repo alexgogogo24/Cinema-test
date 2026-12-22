@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
+using Microsoft.Extensions.Configuration;
 
 namespace CinemaApp.UI
 {

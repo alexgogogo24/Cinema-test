@@ -1,12 +1,16 @@
-﻿using System;
+﻿using CinemaApp.UI;
+using System;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 
-namespace CinemaApp.UI
+namespace Cinema
 {
     public class LoginForm : Form
     {
+        private RoundedTextBox loginBox;
+        private RoundedTextBox passwordBox;
+
         public LoginForm()
         {
             InitializeUI();
@@ -37,19 +41,22 @@ namespace CinemaApp.UI
             int centerX = (this.ClientSize.Width - 320) / 2;
             int currentY = 235;
 
-            var loginBox = new RoundedTextBox { PlaceholderText = "Логин", Location = new Point(centerX, currentY) };
+            loginBox = new RoundedTextBox { PlaceholderText = "Логин", Location = new Point(centerX, currentY) };
             currentY += 55;
 
-            var passwordBox = new RoundedTextBox { PlaceholderText = "Пароль", UseSystemPasswordChar = true, Location = new Point(centerX, currentY) };
+            passwordBox = new RoundedTextBox { PlaceholderText = "Пароль", UseSystemPasswordChar = true, Location = new Point(centerX, currentY) };
             currentY += 75;
 
             var loginBtn = new PillButton { Text = "Войти", Location = new Point(centerX, currentY) };
+            loginBtn.Click += LoginBtn_Click;
             currentY += 55;
 
             var registerBtn = new PillButton { Text = "Регистрация", Location = new Point(centerX, currentY) };
+            registerBtn.Click += RegisterBtn_Click;
             currentY += 55;
 
             var guestBtn = new PillButton { Text = "Войти как гость", Location = new Point(centerX, currentY) };
+            guestBtn.Click += GuestBtn_Click;
 
             this.Controls.AddRange(new Control[] { loginBox, passwordBox, loginBtn, registerBtn, guestBtn });
         }
@@ -65,6 +72,77 @@ namespace CinemaApp.UI
                 this.BackgroundImage = Image.FromFile(path);
                 this.BackgroundImageLayout = ImageLayout.Stretch;
             }
+        }
+
+        private async void LoginBtn_Click(object sender, EventArgs e)
+        {
+            var login = GetInputText(loginBox).Trim();
+            var password = GetInputText(passwordBox);
+
+            var (ok, error, user) = await AuthService.LoginAsync(login, password);
+
+            if (!ok)
+            {
+                MessageBox.Show(this, error, "Вход", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            UserSession.UserId = user.Id;
+            UserSession.Login = user.Login;
+            UserSession.FullName = user.FullName;
+            UserSession.RoleId = user.RoleId;
+            UserSession.BonusLevelId = user.BonusLevelId;
+            UserSession.IsGuest = false;
+
+            var catalog = new CatalogForm();
+            catalog.Show();
+            this.Hide();
+        }
+
+        private void RegisterBtn_Click(object sender, EventArgs e)
+        {
+            var registerForm = new RegisterForm();
+            registerForm.Show();
+            this.Hide();
+        }
+
+        private void GuestBtn_Click(object sender, EventArgs e)
+        {
+            UserSession.SetGuest();
+
+            var catalog = new CatalogForm();
+            catalog.Show();
+            this.Hide();
+        }
+        private static string GetInputText(Control control)
+        {
+            if (control == null) return string.Empty;
+
+            // Если сам контрол является текстовым полем (TextBox / RichTextBox / MaskedTextBox)
+            if (control is TextBoxBase tb)
+                return tb.Text ?? string.Empty;
+
+            // Если это обёртка — ищем внутри неё настоящий TextBox
+            var innerTextBox = FindTextBox(control);
+            if (innerTextBox != null)
+                return innerTextBox.Text ?? string.Empty;
+
+            // На всякий случай — стандартное свойство
+            return control.Text ?? string.Empty;
+        }
+
+        private static TextBoxBase FindTextBox(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                if (child is TextBoxBase tb)
+                    return tb;
+
+                var found = FindTextBox(child);
+                if (found != null)
+                    return found;
+            }
+            return null;
         }
     }
 }

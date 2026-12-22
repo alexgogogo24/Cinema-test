@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using Microsoft.Extensions.Configuration;
 
 namespace CinemaApp.UI
 {
