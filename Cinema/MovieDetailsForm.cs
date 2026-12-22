@@ -1,326 +1,224 @@
 ﻿using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Extensions.Configuration;
+using Cinema;
 
 namespace CinemaApp.UI
 {
     public class MovieDetailsForm : Form
     {
-        private const int WM_MOUSEWHEEL = 0x020A;
+        private readonly int _movieId;
+        private readonly Image _initialPoster;
 
-        private readonly Color PurpleAccent = Color.FromArgb(155, 0, 255);
-        private Panel viewportPanel;
-        private Panel contentPanel;
-        private int scrollY = 0;
-        private int maxScroll = 0;
+        private PictureBox posterBox;
+        private Label titleLabel;
+        private Label infoLabel;
+        private Label genresLabel;
+        private Label directorLabel;
+        private Label castLabel;
+        private TextBox descriptionBox;
+        private ListBox sessionsList;
+        private PillButton backBtn;
+        private PillButton buyBtn;
 
-        public MovieDetailsForm()
+        public MovieDetailsForm(int movieId, Image initialPoster = null)
         {
-            this.AutoScaleMode = AutoScaleMode.None;
+            _movieId = movieId;
+            _initialPoster = initialPoster;
             InitializeUI();
         }
 
         private void InitializeUI()
         {
             this.Text = "Папина кассета — Информация о фильме";
-            this.ClientSize = new Size(1328, 784);
+            this.ClientSize = new Size(1200, 700);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = Color.FromArgb(28, 28, 28);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
-            this.DoubleBuffered = true;
 
-            viewportPanel = new Panel
+            posterBox = new PictureBox
             {
-                Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(28, 28, 28),
-                AutoScroll = false
+                Location = new Point(45, 90),
+                Size = new Size(280, 400),
+                SizeMode = PictureBoxSizeMode.StretchImage,
+                BackColor = Color.FromArgb(42, 42, 42)
             };
-            this.Controls.Add(viewportPanel);
+            this.Controls.Add(posterBox);
 
-            contentPanel = new Panel
+            titleLabel = new Label
             {
-                Location = new Point(0, 0),
-                Size = new Size(1328, 1400),
-                BackColor = Color.FromArgb(28, 28, 28)
+                Font = new Font("Segoe UI", 24F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(155, 0, 255),
+                Location = new Point(360, 80),
+                Size = new Size(790, 50)
             };
-            viewportPanel.Controls.Add(contentPanel);
+            this.Controls.Add(titleLabel);
 
-            var headerLabel = new Label
+            infoLabel = new Label
             {
-                Text = "Папина кассета",
-                Font = new Font("Segoe UI", 16F),
-                ForeColor = PurpleAccent,
-                AutoSize = true,
-                Location = new Point(68, 18)
+                Font = new Font("Segoe UI", 11F),
+                ForeColor = Color.White,
+                Location = new Point(360, 135),
+                Size = new Size(790, 30)
             };
-            contentPanel.Controls.Add(headerLabel);
+            this.Controls.Add(infoLabel);
 
-            var posterBox = new PosterBox
+            genresLabel = new Label
             {
-                Location = new Point(68, 66),
-                Size = new Size(335, 400)
+                Font = new Font("Segoe UI", 11F),
+                ForeColor = Color.FromArgb(200, 200, 200),
+                Location = new Point(360, 170),
+                Size = new Size(790, 30)
             };
-            contentPanel.Controls.Add(posterBox);
+            this.Controls.Add(genresLabel);
 
-            var genreLabel = new Label
+            directorLabel = new Label
             {
-                Text = "Жанр",
-                Font = new Font("Segoe UI", 15F),
-                ForeColor = PurpleAccent,
-                AutoSize = true,
-                Location = new Point(70, 492)
+                Font = new Font("Segoe UI", 11F),
+                ForeColor = Color.White,
+                Location = new Point(360, 205),
+                Size = new Size(790, 30)
             };
-            contentPanel.Controls.Add(genreLabel);
+            this.Controls.Add(directorLabel);
 
-            var durationLabel = new Label
+            castLabel = new Label
             {
-                Text = "Длительность",
-                Font = new Font("Segoe UI", 15F),
-                ForeColor = PurpleAccent,
-                AutoSize = true,
-                Location = new Point(70, 526)
+                Font = new Font("Segoe UI", 11F),
+                ForeColor = Color.FromArgb(200, 200, 200),
+                Location = new Point(360, 240),
+                Size = new Size(790, 55)
             };
-            contentPanel.Controls.Add(durationLabel);
+            this.Controls.Add(castLabel);
 
-            var titleLabel = new Label
+            descriptionBox = new TextBox
             {
-                Text = "Название",
-                Font = new Font("Segoe UI", 15F),
-                ForeColor = PurpleAccent,
-                AutoSize = true,
-                Location = new Point(505, 66)
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Segoe UI", 10F),
+                BackColor = Color.FromArgb(42, 42, 42),
+                ForeColor = Color.White,
+                BorderStyle = BorderStyle.FixedSingle,
+                Location = new Point(360, 305),
+                Size = new Size(790, 140)
             };
-            contentPanel.Controls.Add(titleLabel);
+            this.Controls.Add(descriptionBox);
 
-            var yearLabel = new Label
+            var sessionsHeader = new Label
             {
-                Text = "Год",
-                Font = new Font("Segoe UI", 15F),
-                ForeColor = PurpleAccent,
-                AutoSize = true,
-                Location = new Point(505, 98)
+                Text = "Сеансы:",
+                Font = new Font("Segoe UI", 12F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(155, 0, 255),
+                Location = new Point(360, 460),
+                Size = new Size(200, 25)
             };
-            contentPanel.Controls.Add(yearLabel);
+            this.Controls.Add(sessionsHeader);
 
-            string longDescription = string.Join(" ", new[]
+            sessionsList = new ListBox
             {
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание",
-                "Описание Описание Описание Описание Описание Описание"
-            });
-
-            var descriptionLabel = new Label
-            {
-                Text = longDescription,
-                Font = new Font("Segoe UI", 15.5F),
-                ForeColor = PurpleAccent,
-                AutoSize = false,
-                Size = new Size(790, 310),
-                Location = new Point(505, 145)
+                Font = new Font("Segoe UI", 10F),
+                BackColor = Color.FromArgb(42, 42, 42),
+                ForeColor = Color.White,
+                BorderStyle = BorderStyle.FixedSingle,
+                Location = new Point(360, 490),
+                Size = new Size(500, 150)
             };
-            contentPanel.Controls.Add(descriptionLabel);
+            this.Controls.Add(sessionsList);
 
-            var ticketsLeftLabel = new Label
+            buyBtn = new PillButton
             {
-                Text = "Осталось билетов",
-                Font = new Font("Segoe UI", 9F),
-                ForeColor = PurpleAccent,
-                AutoSize = true,
-                Location = new Point(1120, 526)
+                Text = "Купить билет",
+                Location = new Point(880, 490),
+                Size = new Size(260, 48),
+                Font = new Font("Segoe UI", 11F)
             };
-            contentPanel.Controls.Add(ticketsLeftLabel);
-
-            int startX = 68;
-            int startY = 566;
-            int btnWidth = 76;
-            int btnHeight = 52;
-            int gapX = 8;
-
-            for (int i = 0; i < 14; i++)
+            buyBtn.Click += (s, e) =>
             {
-                var showtimeBtn = new ShowtimeButton
-                {
-                    TimeText = "10:40",
-                    PriceText = "500₽",
-                    Size = new Size(btnWidth, btnHeight),
-                    Location = new Point(startX + i * (btnWidth + gapX), startY)
-                };
-                contentPanel.Controls.Add(showtimeBtn);
-            }
-
-            var backButton = new DarkPillButton
-            {
-                Text = "Назад",
-                Location = new Point(68, 680),
-                Size = new Size(145, 56)
+                var buyForm = new BuyTicketForm();
+                buyForm.Show();
+                this.Hide();
             };
-            contentPanel.Controls.Add(backButton);
+            this.Controls.Add(buyBtn);
 
-            var reviewsHeader = new Label
+            backBtn = new PillButton
             {
-                Text = "Отзывы",
-                Font = new Font("Segoe UI", 18F),
-                ForeColor = PurpleAccent,
-                AutoSize = true,
-                Location = new Point(68, 790)
+                Text = "Назад в каталог",
+                Location = new Point(880, 560),
+                Size = new Size(260, 48),
+                Font = new Font("Segoe UI", 11F)
             };
-            contentPanel.Controls.Add(reviewsHeader);
-
-            for (int i = 0; i < 4; i++)
+            backBtn.Click += (s, e) =>
             {
-                var reviewPanel = new RoundedPanel
-                {
-                    Size = new Size(1180, 110),
-                    Location = new Point(68, 840 + i * 130),
-                    BackColor = Color.FromArgb(42, 42, 42),
-                    CornerRadius = 15
-                };
-
-                var reviewText = new Label
-                {
-                    Text = $"Отзыв #{i + 1}: Сюда данные из таблицы",
-                    Font = new Font("Segoe UI", 12F),
-                    ForeColor = Color.FromArgb(210, 210, 210),
-                    AutoSize = true,
-                    BackColor = Color.Transparent,
-                    Location = new Point(25, 25)
-                };
-
-                reviewPanel.Controls.Add(reviewText);
-                contentPanel.Controls.Add(reviewPanel);
-            }
-
-            maxScroll = Math.Max(0, contentPanel.Height - viewportPanel.Height);
+                var catalog = new CatalogForm();
+                catalog.Show();
+                this.Close();
+            };
+            this.Controls.Add(backBtn);
         }
 
-        protected override void WndProc(ref Message m)
+        protected override async void OnLoad(EventArgs e)
         {
-            if (m.Msg == WM_MOUSEWHEEL)
+            base.OnLoad(e);
+
+            if (_initialPoster != null)
+                posterBox.Image = _initialPoster;
+
+            try
             {
-                int delta = (short)((long)m.WParam >> 16);
-                if (maxScroll > 0)
+                var movie = await MovieRepository.GetMovieDetailsAsync(_movieId);
+                if (movie == null)
                 {
-                    scrollY -= Math.Sign(delta) * 65;
-                    scrollY = Math.Clamp(scrollY, 0, maxScroll);
-                    contentPanel.Top = -scrollY;
+                    MessageBox.Show(this, "Фильм не найден в БД.", "Ошибка",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
                 }
-                return;
+
+                this.Text = $"Папина кассета — {movie.Title}";
+                titleLabel.Text = movie.Title;
+                infoLabel.Text = $"{movie.DurationMin} мин  |  {movie.AgeRating}  |  ★ {movie.AvgRating:0.0}";
+                genresLabel.Text = "Жанры: " + (string.IsNullOrWhiteSpace(movie.Genres) ? "—" : movie.Genres);
+                directorLabel.Text = "Режиссёр: " + (movie.Director ?? "—");
+                castLabel.Text = "В ролях: " + (movie.CastList ?? "—");
+                descriptionBox.Text = movie.Description ?? "Описание отсутствует.";
+
+                sessionsList.Items.Clear();
+                if (movie.Sessions.Count == 0)
+                {
+                    sessionsList.Items.Add("Сеансов пока нет.");
+                }
+                else
+                {
+                    foreach (var s in movie.Sessions)
+                    {
+                        sessionsList.Items.Add(
+                            $"{s.SessionDate:dd.MM.yyyy} {s.StartTime:hh\\:mm} — {s.HallName} — {s.BasePrice:0}₽ / VIP {s.VipPrice:0}₽");
+                    }
+                }
+
+                // Если локальный постер не был передан — пробуем найти локально
+                if (posterBox.Image == null)
+                {
+                    var local = PosterService.TryLoadLocalPoster(movie.Id);
+                    if (local != null) posterBox.Image = local;
+                }
+
+                // Асинхронно пробуем ссылку из БД
+                _ = LoadRemotePosterAsync(movie);
             }
-            base.WndProc(ref m);
-        }
-    }
-
-    public class PosterBox : Control
-    {
-        public PosterBox()
-        {
-            this.BackColor = Color.FromArgb(145, 0, 255);
-            this.BackgroundImageLayout = ImageLayout.Stretch;
-        }
-    }
-
-    public class ShowtimeButton : Button
-    {
-        public string TimeText { get; set; } = "10:40";
-        public string PriceText { get; set; } = "500₽";
-
-        public ShowtimeButton()
-        {
-            this.Size = new Size(76, 52);
-            this.FlatStyle = FlatStyle.Flat;
-            this.FlatAppearance.BorderSize = 0;
-            this.BackColor = Color.Transparent;
-            this.ForeColor = Color.FromArgb(155, 0, 255);
-            this.Font = new Font("Segoe UI", 12F);
-            this.Cursor = Cursors.Hand;
-            this.TabStop = false;
-
-            this.SetStyle(
-                ControlStyles.SupportsTransparentBackColor |
-                ControlStyles.UserPaint |
-                ControlStyles.OptimizedDoubleBuffer |
-                ControlStyles.AllPaintingInWmPaint,
-                true);
-            this.SetStyle(ControlStyles.Selectable, false);
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Ошибка загрузки информации о фильме:\n" + ex.Message,
+                    "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
-        protected override void OnPaint(PaintEventArgs pevent)
+        private async Task LoadRemotePosterAsync(MovieDetailsDto movie)
         {
-            pevent.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            pevent.Graphics.Clear(this.Parent?.BackColor ?? Color.FromArgb(28, 28, 28));
-
-            using var path = RoundedTextBox.GetRoundedRectPath(this.ClientRectangle, 8);
-            using var bgBrush = new SolidBrush(Color.FromArgb(38, 38, 38));
-            pevent.Graphics.FillPath(bgBrush, path);
-
-            Rectangle topRect = new Rectangle(0, 4, this.Width, this.Height / 2);
-            TextRenderer.DrawText(
-                pevent.Graphics,
-                TimeText,
-                this.Font,
-                topRect,
-                this.ForeColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-
-            Rectangle bottomRect = new Rectangle(0, this.Height / 2 - 2, this.Width, this.Height / 2);
-            TextRenderer.DrawText(
-                pevent.Graphics,
-                PriceText,
-                this.Font,
-                bottomRect,
-                this.ForeColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        }
-    }
-
-    public class DarkPillButton : Button
-    {
-        public DarkPillButton()
-        {
-            this.Size = new Size(145, 56);
-            this.FlatStyle = FlatStyle.Flat;
-            this.FlatAppearance.BorderSize = 0;
-            this.BackColor = Color.Transparent;
-            this.ForeColor = Color.FromArgb(155, 0, 255);
-            this.Font = new Font("Segoe UI", 15F);
-            this.Cursor = Cursors.Hand;
-            this.TabStop = false;
-
-            this.SetStyle(
-                ControlStyles.SupportsTransparentBackColor |
-                ControlStyles.UserPaint |
-                ControlStyles.OptimizedDoubleBuffer |
-                ControlStyles.AllPaintingInWmPaint,
-                true);
-            this.SetStyle(ControlStyles.Selectable, false);
-        }
-
-        protected override void OnPaint(PaintEventArgs pevent)
-        {
-            pevent.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            pevent.Graphics.Clear(this.Parent?.BackColor ?? Color.FromArgb(28, 28, 28));
-
-            using var path = RoundedTextBox.GetRoundedRectPath(this.ClientRectangle, this.Height / 2);
-            using var brush = new SolidBrush(Color.FromArgb(44, 44, 44));
-            pevent.Graphics.FillPath(brush, path);
-
-            TextRenderer.DrawText(
-                pevent.Graphics,
-                this.Text,
-                this.Font,
-                this.ClientRectangle,
-                this.ForeColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            var urlImg = await PosterService.LoadFromUrlAsync(movie.PosterUrl);
+            if (this.IsDisposed || posterBox.IsDisposed || urlImg == null) return;
+            posterBox.Image = urlImg;
         }
     }
 }
