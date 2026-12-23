@@ -194,13 +194,15 @@ namespace CinemaApp.UI
 
                 switch (role)
                 {
+                    // Администратор -> AdminMenuForm
                     case UserRoleType.Admin:
-                    case UserRoleType.Cashier:
                         var adminForm = new AdminMenuForm();
                         adminForm.Show();
                         this.Hide();
                         break;
 
+                    // Кассир и Клиент -> UserTicketsForm
+                    case UserRoleType.Cashier:
                     case UserRoleType.Client:
                         var userTicketsForm = new UserTicketsForm();
                         userTicketsForm.Show();
@@ -209,7 +211,6 @@ namespace CinemaApp.UI
 
                     case UserRoleType.Guest:
                     default:
-                        // На случай, если пользователь был удалён из БД
                         MessageBox.Show(this, "Не удалось определить роль пользователя в базе данных.",
                             "Доступ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         break;

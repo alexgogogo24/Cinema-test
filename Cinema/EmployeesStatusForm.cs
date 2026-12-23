@@ -1,8 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Extensions.Configuration;
+using Cinema;
 
 namespace CinemaApp.UI
 {
@@ -16,8 +19,11 @@ namespace CinemaApp.UI
 
         private Panel viewportPanel;
         private Panel rowsPanel;
+        private RoundedTextBox _searchBox;
+        private System.Windows.Forms.Timer _searchTimer;
         private int scrollY = 0;
         private int maxScroll = 0;
+        private bool _suppressRoleUpdate = false;
 
         public EmployeesStatusForm()
         {
@@ -35,6 +41,13 @@ namespace CinemaApp.UI
 
         private void InitializeUI()
         {
+            _searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            _searchTimer.Tick += async (s, e) =>
+            {
+                _searchTimer.Stop();
+                await LoadEmployeesAsync();
+            };
+
             var titleLabel = new Label
             {
                 Text = "Папина кассета",
@@ -46,13 +59,18 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(titleLabel);
 
-            var searchBox = new RoundedTextBox
+            _searchBox = new RoundedTextBox
             {
                 PlaceholderText = "Поиск",
                 Location = new Point(395, 10),
                 Size = new Size(775, 34)
             };
-            this.Controls.Add(searchBox);
+            _searchBox.TextChanged += (s, e) =>
+            {
+                _searchTimer.Stop();
+                _searchTimer.Start();
+            };
+            this.Controls.Add(_searchBox);
 
             var mainPanel = new RoundedPanel
             {
@@ -80,39 +98,80 @@ namespace CinemaApp.UI
             };
             viewportPanel.Controls.Add(rowsPanel);
 
+            var backBtn = new PillButton
+            {
+                Text = "Назад",
+                Location = new Point(16, 650),
+                Size = new Size(130, 55),
+                Font = new Font("Segoe UI", 14F)
+            };
+            backBtn.Click += (s, e) =>
+            {
+                var adminForm = new AdminMenuForm();
+                adminForm.Show();
+                this.Close();
+            };
+            this.Controls.Add(backBtn);
+        }
+
+        protected override async void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            await LoadEmployeesAsync();
+        }
+
+        private async Task LoadEmployeesAsync()
+        {
+            try
+            {
+                var search = _searchBox?.TextValue?.Trim();
+                var users = await EmployeeRepository.GetEmployeesAsync(search);
+                PopulateRows(users);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Ошибка загрузки пользователей из БД:\n" + ex.Message,
+                    "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void PopulateRows(List<EmployeeItem> users)
+        {
+            rowsPanel.SuspendLayout();
+            rowsPanel.Controls.Clear();
+
+            _suppressRoleUpdate = true;
             var toolTip = new ToolTip();
 
-            var rowsData = new (string Login, string Fio, string Phone, string Status)[]
+            if (users.Count == 0)
             {
-                ("Login", "ФИО", "номер телефона", "user"),
-                ("Login", "ФИО", "номер телефона", "admin"),
-                ("Login", "ФИО", "номер телефона", "menedger"),
-                ("Login", "ФИО", "номер телефона", "user"),
-                ("Login", "ФИО", "номер телефона", "user"),
-                ("ivanov_88", "Иванов Иван Иванович Петрович Александрович", "+7 (999) 123-45-67 доб. 101", "menedger"),
-                ("petrova_a", "Петрова Анна Сергеевна Александровна Викторовна", "+7 (912) 555-11-22", "user"),
-                ("sidorov_d", "Сидоров Дмитрий Николаевич Владимирович Игоревич", "+7 (903) 777-88-99", "admin"),
-                ("kuznetsova_m", "Кузнецова Мария Дмитриевна Сергеевна Андреевна", "+7 (926) 444-33-22", "user"),
-                ("smirnov_av", "Смирнов Алексей Викторович Павлович Олегович", "+7 (985) 111-22-33", "menedger"),
-                ("volkov_dm", "Волков Дмитрий Андреевич Сергеевич Александрович", "+7 (916) 222-33-44", "user"),
-                ("morozova_e", "Морозова Екатерина Павловна Ивановна Петровна", "+7 (925) 333-44-55", "admin"),
-                ("novikov_s", "Новиков Сергей Михайлович", "+7 (910) 444-55-66", "user"),
-                ("fedorova_o", "Фёдорова Ольга Николаевна Владимировна Алексеевна", "+7 (911) 555-66-77", "menedger"),
-                ("sokolov_an", "Соколов Андрей Игоревич", "+7 (909) 666-77-88", "user"),
-                ("mihaylova_t", "Михайлова Татьяна Романовна Денисовна Артёмовна", "+7 (908) 777-88-99", "user"),
-                ("alekseev_n", "Алексеев Никита Максимович", "+7 (907) 888-99-00", "admin"),
-                ("egorova_y", "Егорова Юлия Константиновна Викторовна Олеговна", "+7 (906) 999-00-11", "user")
-            };
+                var emptyLabel = new Label
+                {
+                    Text = "Пользователи не найдены.",
+                    Font = new Font("Segoe UI", 12F),
+                    ForeColor = Color.FromArgb(180, 180, 180),
+                    BackColor = PanelColor,
+                    AutoSize = true,
+                    Location = new Point(20, 20)
+                };
+                rowsPanel.Controls.Add(emptyLabel);
+                rowsPanel.Height = viewportPanel.Height;
+                maxScroll = 0;
+                scrollY = 0;
+                rowsPanel.Top = 0;
+                _suppressRoleUpdate = false;
+                rowsPanel.ResumeLayout(true);
+                return;
+            }
 
             int rowY = 20;
             int rowStep = 48;
 
-            foreach (var data in rowsData)
+            foreach (var user in users)
             {
-
                 var loginLabel = new Label
                 {
-                    Text = data.Login,
+                    Text = user.Login,
                     Font = new Font("Segoe UI", 12F),
                     ForeColor = PurpleAccent,
                     BackColor = PanelColor,
@@ -123,11 +182,11 @@ namespace CinemaApp.UI
                     AutoEllipsis = true
                 };
                 rowsPanel.Controls.Add(loginLabel);
-                toolTip.SetToolTip(loginLabel, data.Login);
+                toolTip.SetToolTip(loginLabel, user.Login);
 
                 var fioLabel = new Label
                 {
-                    Text = data.Fio,
+                    Text = user.FullName,
                     Font = new Font("Segoe UI", 11.5F),
                     ForeColor = PurpleAccent,
                     BackColor = PanelColor,
@@ -138,11 +197,11 @@ namespace CinemaApp.UI
                     AutoEllipsis = true
                 };
                 rowsPanel.Controls.Add(fioLabel);
-                toolTip.SetToolTip(fioLabel, data.Fio);
+                toolTip.SetToolTip(fioLabel, user.FullName);
 
                 var phoneLabel = new Label
                 {
-                    Text = data.Phone,
+                    Text = user.Phone,
                     Font = new Font("Segoe UI", 11.5F),
                     ForeColor = PurpleAccent,
                     BackColor = PanelColor,
@@ -153,7 +212,7 @@ namespace CinemaApp.UI
                     AutoEllipsis = true
                 };
                 rowsPanel.Controls.Add(phoneLabel);
-                toolTip.SetToolTip(phoneLabel, data.Phone);
+                toolTip.SetToolTip(phoneLabel, user.Phone);
 
                 var statusCombo = new StatusComboBox
                 {
@@ -162,23 +221,40 @@ namespace CinemaApp.UI
                     Font = new Font("Segoe UI", 11F)
                 };
                 statusCombo.Items.AddRange(new object[] { "admin", "menedger", "user" });
-                statusCombo.SelectedItem = data.Status;
-                rowsPanel.Controls.Add(statusCombo);
+                statusCombo.SelectedItem = user.Status;
 
+                int capturedUserId = user.Id;
+                statusCombo.SelectedIndexChanged += async (s, e) =>
+                {
+                    if (_suppressRoleUpdate) return;
+                    if (statusCombo.SelectedItem is string newStatus)
+                    {
+                        try
+                        {
+                            await EmployeeRepository.UpdateRoleAsync(capturedUserId, newStatus);
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(this, "Не удалось обновить роль в БД:\n" + ex.Message,
+                                "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }
+                    }
+                };
+
+                rowsPanel.Controls.Add(statusCombo);
                 rowY += rowStep;
             }
 
+            _suppressRoleUpdate = false;
+
             rowsPanel.Height = rowY + 15;
             maxScroll = Math.Max(0, rowsPanel.Height - viewportPanel.Height);
+            scrollY = 0;
+            rowsPanel.Top = 0;
 
-            var backBtn = new PillButton
-            {
-                Text = "Назад",
-                Location = new Point(16, 650),
-                Size = new Size(130, 55),
-                Font = new Font("Segoe UI", 14F)
-            };
-            this.Controls.Add(backBtn);
+            rowsPanel.ResumeLayout(true);
+            rowsPanel.BringToFront();
+            rowsPanel.Invalidate();
         }
 
         protected override void WndProc(ref Message m)
@@ -229,6 +305,10 @@ namespace CinemaApp.UI
             private readonly TextBox innerTextBox;
             private string placeholder = "";
 
+            public event EventHandler TextChanged;
+
+            public string TextValue => innerTextBox?.Text ?? string.Empty;
+
             public string PlaceholderText
             {
                 get => placeholder;
@@ -250,7 +330,12 @@ namespace CinemaApp.UI
                     Anchor = AnchorStyles.Left | AnchorStyles.Right
                 };
 
-                innerTextBox.TextChanged += (s, e) => Invalidate();
+                innerTextBox.TextChanged += (s, e) =>
+                {
+                    Invalidate();
+                    TextChanged?.Invoke(this, EventArgs.Empty);
+                };
+
                 this.Controls.Add(innerTextBox);
                 this.Resize += (s, e) => UpdateLayout();
                 this.Load += (s, e) => UpdateLayout();
@@ -311,12 +396,15 @@ namespace CinemaApp.UI
             {
                 if (e.Index < 0) return;
 
-                e.Graphics.FillRectangle(new SolidBrush(Color.FromArgb(48, 48, 48)), e.Bounds);
+                using var bgBrush = new SolidBrush(Color.FromArgb(48, 48, 48));
+                e.Graphics.FillRectangle(bgBrush, e.Bounds);
 
                 bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
                 Color textColor = isSelected ? Color.White : Color.FromArgb(155, 0, 255);
                 Color bgColor = isSelected ? Color.FromArgb(80, 40, 120) : Color.FromArgb(48, 48, 48);
-                e.Graphics.FillRectangle(new SolidBrush(bgColor), e.Bounds);
+
+                using var selBrush = new SolidBrush(bgColor);
+                e.Graphics.FillRectangle(selBrush, e.Bounds);
 
                 string text = this.Items[e.Index]?.ToString() ?? "";
                 TextRenderer.DrawText(

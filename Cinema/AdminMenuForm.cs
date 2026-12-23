@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Data.SqlClient;
 using Dapper;
+using Cinema;
 
 namespace CinemaApp.UI
 {
@@ -35,39 +36,74 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(titleLabel);
 
+            // 1. Редакция сотрудников -> EmployeesStatusForm
             var staffBtn = CreatePillButton(
                 "Редакция сотрудников",
                 new Point(215, 80),
                 new Size(500, 48),
                 9.5F);
+            staffBtn.Click += (s, e) =>
+            {
+                var form = new EmployeesStatusForm();
+                form.Show();
+                this.Hide();
+            };
             this.Controls.Add(staffBtn);
 
+            // 2. Фильмы / сеансы -> FilmsEditForm
             var filmsBtn = CreatePillButton(
                 "Фильмы / сеансы",
                 new Point(215, 140),
                 new Size(240, 48),
                 9.5F);
+            filmsBtn.Click += (s, e) =>
+            {
+                var form = new FilmsEditForm();
+                form.Show();
+                this.Hide();
+            };
             this.Controls.Add(filmsBtn);
 
+            // 3. Управление билетами -> TicketsEditForm
             var manageTicketsBtn = CreatePillButton(
                 "Управление билетами",
                 new Point(475, 140),
                 new Size(240, 48),
                 9.5F);
+            manageTicketsBtn.Click += (s, e) =>
+            {
+                var form = new TicketsEditForm();
+                form.Show();
+                this.Hide();
+            };
             this.Controls.Add(manageTicketsBtn);
 
+            // 4. Редактировать залы -> HallsEditForm
             var hallsBtn = CreatePillButton(
                 "Редактировать залы",
                 new Point(335, 200),
                 new Size(240, 48),
                 9.5F);
+            hallsBtn.Click += (s, e) =>
+            {
+                var form = new HallsEditForm();
+                form.Show();
+                this.Hide();
+            };
             this.Controls.Add(hallsBtn);
 
+            // 5. Назад -> CatalogForm
             var backBtn = CreatePillButton(
                 "Назад",
                 new Point(12, 495),
                 new Size(90, 45),
                 12F);
+            backBtn.Click += (s, e) =>
+            {
+                var catalog = new CatalogForm();
+                catalog.Show();
+                this.Close();
+            };
             this.Controls.Add(backBtn);
         }
 
