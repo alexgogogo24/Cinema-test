@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Cinema;
+using Cinema.Shared;
 
 namespace CinemaApp.UI
 {

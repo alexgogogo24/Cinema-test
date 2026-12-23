@@ -1,11 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Cinema;
+using Cinema.Shared;
 
 namespace CinemaApp.UI
 {
@@ -182,26 +182,22 @@ namespace CinemaApp.UI
         // ================== КНОПКА АККАУНТА ==================
         private async void ProfileBtn_Click(object sender, EventArgs e)
         {
-            // Гость: кнопка не работает
             if (UserSession.IsGuest || UserSession.UserId <= 0)
                 return;
 
             _profileBtn.Enabled = false;
             try
             {
-                // Сверяемся с БД: dbo.Users + dbo.Roles
                 var role = await RoleService.GetUserRoleFromDbAsync(UserSession.UserId);
 
                 switch (role)
                 {
-                    // Администратор -> AdminMenuForm
                     case UserRoleType.Admin:
                         var adminForm = new AdminMenuForm();
                         adminForm.Show();
                         this.Hide();
                         break;
 
-                    // Кассир и Клиент -> UserTicketsForm
                     case UserRoleType.Cashier:
                     case UserRoleType.Client:
                         var userTicketsForm = new UserTicketsForm();
@@ -211,7 +207,11 @@ namespace CinemaApp.UI
 
                     case UserRoleType.Guest:
                     default:
-                        MessageBox.Show(this, "Не удалось определить роль пользователя в базе данных.",
+                        MessageBox.Show(this,
+                            $"Не удалось определить роль пользователя.\n\n" +
+                            $"UserId: {UserSession.UserId}\n" +
+                            $"Login: {UserSession.Login}\n" +
+                            $"API: {ApiClient.BaseUrl}",
                             "Доступ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         break;
                 }
@@ -231,7 +231,7 @@ namespace CinemaApp.UI
 
         private async Task LoadMoviesAsync()
         {
-            List<MovieCatalogItem> movies = null;
+            List<MovieCatalogItem> movies;
 
             try
             {
@@ -239,45 +239,15 @@ namespace CinemaApp.UI
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("[Catalog] Ошибка БД: " + ex.Message);
+                System.Diagnostics.Debug.WriteLine("[Catalog] Ошибка загрузки фильмов через API: " + ex.Message);
+                MessageBox.Show(this,
+                    "Не удалось загрузить каталог фильмов с сервера API:\n" + ex.Message,
+                    "Ошибка API", MessageBoxButtons.OK, MessageBoxIcon.Error);
+
+                movies = new List<MovieCatalogItem>();
             }
 
-            if (movies == null || movies.Count == 0)
-            {
-                try
-                {
-                    await DbInitializer.EnsureSeededAsync();
-                    var excelPath = FindFileUpwards("Cinema_Movies_Sessions_import.xlsx");
-                    if (excelPath != null)
-                    {
-                        await FullDatabaseImporter.ImportAllAsync(Path.GetDirectoryName(excelPath));
-                        movies = await MovieRepository.GetCatalogMoviesAsync();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine("[Catalog] Автоимпорт: " + ex.Message);
-                }
-            }
-
-            if (movies == null || movies.Count == 0)
-            {
-                movies = MovieCatalogData.GetMovies()
-                    .Select(m => new MovieCatalogItem
-                    {
-                        Id = m.Id,
-                        Title = m.Title,
-                        PosterUrl = m.PosterFileName,
-                        Genres = m.Genre,
-                        DurationMin = 0,
-                        AgeRating = "",
-                        AvgRating = null,
-                        ReleaseYear = m.Year
-                    })
-                    .ToList();
-            }
-
-            _allMovies = movies;
+            _allMovies = movies ?? new List<MovieCatalogItem>();
             ApplyFilters();
         }
 
@@ -567,23 +537,6 @@ namespace CinemaApp.UI
                 if (child is TextBoxBase tb) return tb;
                 var found = FindTextBox(child);
                 if (found != null) return found;
-            }
-            return null;
-        }
-
-        private static string FindFileUpwards(string fileName)
-        {
-            foreach (var start in new[] { Application.StartupPath, Directory.GetCurrentDirectory() })
-            {
-                var dir = new DirectoryInfo(start);
-                for (int i = 0; i < 8 && dir != null; i++)
-                {
-                    var direct = Path.Combine(dir.FullName, fileName);
-                    if (File.Exists(direct)) return direct;
-                    var inData = Path.Combine(dir.FullName, "Data", fileName);
-                    if (File.Exists(inData)) return inData;
-                    dir = dir.Parent;
-                }
             }
             return null;
         }

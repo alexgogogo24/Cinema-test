@@ -10,21 +10,7 @@ namespace Cinema
         static void Main()
         {
             ApplicationConfiguration.Initialize();
-
-            try
-            {
-                FullDatabaseImporter.ImportAllAsync().GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(
-                    "Ошибка импорта данных в БД:\n" + ex.Message,
-                    "Ошибка БД",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-            }
-
-            Application.Run(new FilmsEditForm());
+            Application.Run(new LoginForm());
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using Cinema.Cinema;
+﻿using Cinema.Shared;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using System;

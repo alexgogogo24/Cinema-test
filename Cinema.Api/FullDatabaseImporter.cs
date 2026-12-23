@@ -1,4 +1,4 @@
-﻿using Cinema.Cinema;
+﻿using Cinema.Shared;
 using ClosedXML.Excel;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -23,25 +23,20 @@ namespace Cinema
 
             Debug.WriteLine("=== Запуск полного импорта БД ===");
 
-            // 0. Базовые справочники
             await SeedBaseDictionariesAsync(connection);
 
-            // 1. Пользователи + любимые жанры
             var usersPath = FindFile("Cinema_Users_import.xlsx", folderPath);
             if (usersPath != null)
                 await ImportUsersAsync(connection, usersPath);
 
-            // 2. Фильмы + жанры + залы + сеансы
             var moviesPath = FindFile("Cinema_Movies_Sessions_import.xlsx", folderPath);
             if (moviesPath != null)
                 await ImportMoviesAndSessionsAsync(connection, moviesPath);
 
-            // 3. Заказы + билеты
             var ticketsPath = FindFile("Cinema_Tickets_import.xlsx", folderPath);
             if (ticketsPath != null)
                 await ImportOrdersAndTicketsAsync(connection, ticketsPath);
 
-            // 4. Отзывы
             var reviewsPath = FindFile("Cinema_Reviews_import.xlsx", folderPath);
             if (reviewsPath != null)
                 await ImportReviewsAsync(connection, reviewsPath);
@@ -49,34 +44,26 @@ namespace Cinema
             Debug.WriteLine("=== Полный импорт БД завершён ===");
         }
 
-        // =====================================================================
-        // 0. СПРАВОЧНИКИ
-        // =====================================================================
         private static async Task SeedBaseDictionariesAsync(SqlConnection conn)
         {
-            // Roles: 1 - клиент, 2 - администратор, 3 - кассир
             await EnsureDictionaryValueAsync(conn, "Roles", 1, "клиент");
             await EnsureDictionaryValueAsync(conn, "Roles", 2, "администратор");
             await EnsureDictionaryValueAsync(conn, "Roles", 3, "кассир");
 
-            // BonusLevels: 1 - Базовый, 2 - Серебряный, 3 - Золотой
             await EnsureDictionaryValueAsync(conn, "BonusLevels", 1, "Базовый");
             await EnsureDictionaryValueAsync(conn, "BonusLevels", 2, "Серебряный");
             await EnsureDictionaryValueAsync(conn, "BonusLevels", 3, "Золотой");
 
-            // Стандартные статусы заказов
             await EnsureLookupByNameAsync(conn, "OrderStatuses", "Оплачен");
             await EnsureLookupByNameAsync(conn, "OrderStatuses", "Забронирован");
             await EnsureLookupByNameAsync(conn, "OrderStatuses", "Возврат");
             await EnsureLookupByNameAsync(conn, "OrderStatuses", "Отменён");
 
-            // Стандартные способы оплаты
             await EnsureLookupByNameAsync(conn, "PaymentMethods", "Банковская карта (онлайн)");
             await EnsureLookupByNameAsync(conn, "PaymentMethods", "СБП (онлайн)");
             await EnsureLookupByNameAsync(conn, "PaymentMethods", "Наличные (касса)");
             await EnsureLookupByNameAsync(conn, "PaymentMethods", "Банковская карта (касса)");
 
-            // Стандартные типы залов
             await EnsureLookupByNameAsync(conn, "HallTypes", "IMAX 3D");
             await EnsureLookupByNameAsync(conn, "HallTypes", "Dolby Atmos");
             await EnsureLookupByNameAsync(conn, "HallTypes", "Стандарт 2D");
@@ -159,9 +146,6 @@ namespace Cinema
             catch { return false; }
         }
 
-        // =====================================================================
-        // 1. ПОЛЬЗОВАТЕЛИ + ЛЮБИМЫЕ ЖАНРЫ
-        // =====================================================================
         private static async Task ImportUsersAsync(SqlConnection conn, string filePath)
         {
             using var stream = OpenReadShare(filePath);
@@ -211,7 +195,6 @@ namespace Cinema
                         BonusLevelId = bonusLevelId
                     });
 
-                // Любимые жанры
                 if (!string.IsNullOrWhiteSpace(favoriteGenresRaw))
                 {
                     var genres = favoriteGenresRaw
@@ -234,9 +217,6 @@ namespace Cinema
             Debug.WriteLine($"[Users] Добавлено: {added}, пропущено: {skipped}");
         }
 
-        // =====================================================================
-        // 2. ФИЛЬМЫ + ЖАНРЫ + ЗАЛЫ + СЕАНСЫ
-        // =====================================================================
         private static async Task ImportMoviesAndSessionsAsync(SqlConnection conn, string filePath)
         {
             await EnsureReleaseYearColumnAsync(conn);
@@ -271,7 +251,6 @@ namespace Cinema
                 var vipPrice = SafeGetDecimal(ws.Cell(row, 13));
                 var avgRating = SafeGetNullableDecimal(ws.Cell(row, 14));
 
-                // Директор / В ролях
                 string director = null, castList = null;
                 if (!string.IsNullOrWhiteSpace(directorAndCast))
                 {
@@ -286,7 +265,6 @@ namespace Cinema
 
                 int? releaseYear = sessionDate?.Year;
 
-                // Фильм
                 if (!movieCache.TryGetValue(title, out int movieId))
                 {
                     movieId = await conn.QueryFirstAsync<int>(@"
@@ -336,7 +314,6 @@ namespace Cinema
                         });
                 }
 
-                // Жанры фильма (убираем дубли вроде "драма; драма")
                 if (!string.IsNullOrWhiteSpace(genresRaw))
                 {
                     var genreNames = genresRaw
@@ -353,7 +330,6 @@ namespace Cinema
                     }
                 }
 
-                // Зал и сеанс
                 if (sessionDate == null || string.IsNullOrWhiteSpace(hallRaw)) continue;
 
                 int hallId = await EnsureHallAsync(conn, hallRaw, hallSchemaRaw);
@@ -390,7 +366,6 @@ namespace Cinema
 
         private static async Task<int> EnsureHallAsync(SqlConnection conn, string hallRaw, string schemaRaw)
         {
-            // Пример: "Зал №1 IMAX - IMAX 3D - 120"
             var parts = Regex.Split(hallRaw, @"\s+-\s+");
             string hallName = parts.Length >= 1 ? parts[0].Trim() : hallRaw.Trim();
             string hallTypeName = parts.Length >= 2 ? parts[1].Trim() : "Стандарт 2D";
@@ -450,9 +425,6 @@ namespace Cinema
                 });
         }
 
-        // =====================================================================
-        // 3. ЗАКАЗЫ + БИЛЕТЫ
-        // =====================================================================
         private static async Task ImportOrdersAndTicketsAsync(SqlConnection conn, string filePath)
         {
             using var stream = OpenReadShare(filePath);
@@ -513,7 +485,6 @@ namespace Cinema
                         sessionId = sid;
                     else
                     {
-                        // Ищем по префиксу названия зала
                         var match = sessionCache.FirstOrDefault(kv =>
                             kv.Key.StartsWith(filmTitle, StringComparison.OrdinalIgnoreCase) &&
                             kv.Key.Contains(hallRaw, StringComparison.OrdinalIgnoreCase) &&
@@ -535,7 +506,6 @@ namespace Cinema
                         processedByUserId = cashierId;
                 }
 
-                // Проверяем, нет ли уже такого заказа
                 var existingOrderId = await conn.QueryFirstOrDefaultAsync<int?>(
                     "SELECT TOP 1 id FROM dbo.Orders WHERE order_number = @Num",
                     new { Num = orderNumber });
@@ -572,7 +542,6 @@ namespace Cinema
                     ordersAdded++;
                 }
 
-                // Билеты из строки мест
                 var seats = ParseSeatsWithTypes(seatsRaw, ticketCount);
                 var price = Math.Round(totalAmount / ticketCount, 2);
 
@@ -604,9 +573,6 @@ namespace Cinema
             Debug.WriteLine($"[Orders/Tickets] Заказов: {ordersAdded}, билетов: {ticketsAdded}");
         }
 
-        // =====================================================================
-        // 4. ОТЗЫВЫ
-        // =====================================================================
         private static async Task ImportReviewsAsync(SqlConnection conn, string filePath)
         {
             using var stream = OpenReadShare(filePath);
@@ -647,7 +613,6 @@ namespace Cinema
 
                 if (!movieId.HasValue || !userId.HasValue) { skipped++; continue; }
 
-                // Проверка дубликата по тексту/дате/автору
                 var exists = await conn.ExecuteScalarAsync<int>(@"
                     SELECT COUNT(1) FROM dbo.Reviews
                     WHERE user_id = @UserId AND movie_id = @MovieId AND review_datetime = @Date",
@@ -674,9 +639,6 @@ namespace Cinema
             Debug.WriteLine($"[Reviews] Добавлено: {added}, пропущено: {skipped}");
         }
 
-        // =====================================================================
-        // ВСПОМОГАТЕЛЬНОЕ
-        // =====================================================================
         private class SessionRow
         {
             public int Id { get; set; }

@@ -1,3 +1,5 @@
 <Solution>
+  <Project Path="Cinema.Api/Cinema.Api.csproj" Id="02a0f2ac-6899-466e-b7b6-95a463be83c8" />
+  <Project Path="Cinema.Shared/Cinema.Shared.csproj" Id="5a8f715f-2a76-4a3a-8590-dc97a41542ef" />
   <Project Path="Cinema/Cinema.csproj" />
 </Solution>
