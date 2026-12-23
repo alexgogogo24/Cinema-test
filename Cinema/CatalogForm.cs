@@ -250,7 +250,7 @@ namespace CinemaApp.UI
                     var excelPath = FindFileUpwards("Cinema_Movies_Sessions_import.xlsx");
                     if (excelPath != null)
                     {
-                        await ExcelImporter.ImportMoviesAndSessions(excelPath);
+                        await FullDatabaseImporter.ImportAllAsync(Path.GetDirectoryName(excelPath));
                         movies = await MovieRepository.GetCatalogMoviesAsync();
                     }
                 }

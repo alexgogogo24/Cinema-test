@@ -1,8 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Extensions.Configuration;
+using Cinema;
 
 namespace CinemaApp.UI
 {
@@ -16,6 +20,8 @@ namespace CinemaApp.UI
 
         private Panel viewportPanel;
         private Panel rowsPanel;
+        private RoundedTextBox _searchBox;
+        private System.Windows.Forms.Timer _searchTimer;
         private int scrollY = 0;
         private int maxScroll = 0;
 
@@ -35,6 +41,13 @@ namespace CinemaApp.UI
 
         private void InitializeUI()
         {
+            _searchTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            _searchTimer.Tick += async (s, e) =>
+            {
+                _searchTimer.Stop();
+                await LoadTicketsAsync();
+            };
+
             var titleLabel = new Label
             {
                 Text = "Папина кассета",
@@ -46,13 +59,18 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(titleLabel);
 
-            var searchBox = new RoundedTextBox
+            _searchBox = new RoundedTextBox
             {
-                PlaceholderText = "Поиск",
+                PlaceholderText = "Поиск по логину, ФИО, заказу или типу места",
                 Location = new Point(285, 8),
                 Size = new Size(765, 32)
             };
-            this.Controls.Add(searchBox);
+            _searchBox.TextChanged += (s, e) =>
+            {
+                _searchTimer.Stop();
+                _searchTimer.Start();
+            };
+            this.Controls.Add(_searchBox);
 
             var mainPanel = new RoundedPanel
             {
@@ -80,38 +98,84 @@ namespace CinemaApp.UI
             };
             viewportPanel.Controls.Add(rowsPanel);
 
-            var toolTip = new ToolTip();
-
-            var records = new (string Nick, string FullName)[]
+            var backBtn = new PillButton
             {
-                ("user1", "Иванов Иван Иванович"),
-                ("user2", "Петров Пётр Петрович Петрович Петрович Петрович"),
-                ("user3", "Сидорова Анна Сергеевна Александровна Сергеевна"),
-                ("user4", "Смирнов Алексей Викторович"),
-                ("user5", "Кузнецова Мария Дмитриевна Дмитриевна Дмитриевна"),
-                ("user6", "Волков Дмитрий Андреевич Сергеевич Александрович"),
-                ("user7", "Морозова Екатерина Павловна Ивановна Петровна"),
-                ("user8", "Новиков Сергей Михайлович"),
-                ("user9", "Фёдорова Ольга Николаевна Владимировна Алексеевна"),
-                ("user10", "Соколов Андрей Игоревич"),
-                ("user11", "Михайлова Татьяна Романовна Денисовна Артёмовна"),
-                ("user12", "Алексеев Никита Максимович"),
-                ("user13", "Егорова Юлия Константиновна Викторовна Олеговна"),
-                ("user14", "Павлов Артём Евгеньевич"),
-                ("user15", "Семёнова Дарья Антоновна Ильинична Романовна")
+                Text = "Назад",
+                Location = new Point(12, 558),
+                Size = new Size(90, 44),
+                Font = new Font("Segoe UI", 11.5F)
             };
+            backBtn.Click += (s, e) => NavigateBackToAdmin();
+            this.Controls.Add(backBtn);
 
+            var addTicketBtn = new PillButton
+            {
+                Text = "Добавить билет",
+                Location = new Point(1058, 558),
+                Size = new Size(95, 44),
+                Font = new Font("Segoe UI", 8.5F)
+            };
+            addTicketBtn.Click += async (s, e) => await ShowAddTicketDialogAsync();
+            this.Controls.Add(addTicketBtn);
+        }
+
+        protected override async void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            await LoadTicketsAsync();
+        }
+
+        private async Task LoadTicketsAsync()
+        {
+            try
+            {
+                var search = _searchBox?.TextValue?.Trim();
+                var tickets = await TicketEditRepository.GetTicketsAsync(search);
+                PopulateRows(tickets);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Ошибка загрузки билетов из БД:\n" + ex.Message,
+                    "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void PopulateRows(List<TicketEditItem> tickets)
+        {
+            rowsPanel.SuspendLayout();
+            ClearRowsPanel();
+
+            if (tickets.Count == 0)
+            {
+                var emptyLabel = new Label
+                {
+                    Text = "Билеты не найдены.",
+                    Font = new Font("Segoe UI", 11F),
+                    ForeColor = Color.FromArgb(180, 180, 180),
+                    BackColor = PanelColor,
+                    AutoSize = true,
+                    Location = new Point(20, 18)
+                };
+                rowsPanel.Controls.Add(emptyLabel);
+                rowsPanel.Height = viewportPanel.Height;
+                maxScroll = 0;
+                scrollY = 0;
+                rowsPanel.Top = 0;
+                rowsPanel.ResumeLayout(true);
+                return;
+            }
+
+            var toolTip = new ToolTip();
             int rowY = 14;
             int rowStep = 42;
 
-            foreach (var rec in records)
+            foreach (var ticket in tickets)
             {
-                string nick = rec.Nick;
-                string fullName = rec.FullName;
+                int ticketId = ticket.Id;
 
                 var nickLabel = new Label
                 {
-                    Text = nick,
+                    Text = ticket.DisplayLogin,
                     Font = new Font("Segoe UI", 10.5F),
                     ForeColor = PurpleAccent,
                     BackColor = PanelColor,
@@ -122,11 +186,11 @@ namespace CinemaApp.UI
                     AutoEllipsis = true
                 };
                 rowsPanel.Controls.Add(nickLabel);
-                toolTip.SetToolTip(nickLabel, nick);
+                toolTip.SetToolTip(nickLabel, ticket.DisplayLogin);
 
                 var fioLabel = new Label
                 {
-                    Text = fullName,
+                    Text = ticket.DisplayInfo,
                     Font = new Font("Segoe UI", 9.5F),
                     ForeColor = PurpleAccent,
                     BackColor = PanelColor,
@@ -137,7 +201,7 @@ namespace CinemaApp.UI
                     AutoEllipsis = true
                 };
                 rowsPanel.Controls.Add(fioLabel);
-                toolTip.SetToolTip(fioLabel, fullName);
+                toolTip.SetToolTip(fioLabel, ticket.DisplayInfo);
 
                 var deleteBtn = new RowActionButton
                 {
@@ -145,6 +209,26 @@ namespace CinemaApp.UI
                     Size = new Size(95, 30),
                     Location = new Point(490, rowY),
                     Font = new Font("Segoe UI", 10F)
+                };
+                deleteBtn.Click += async (s, e) =>
+                {
+                    var res = MessageBox.Show(this,
+                        $"Удалить билет #{ticket.Id} (Ряд {ticket.RowNumber}, Место {ticket.SeatNumber})?",
+                        "Подтверждение удаления",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+                    if (res != DialogResult.Yes) return;
+
+                    try
+                    {
+                        await TicketEditRepository.DeleteTicketAsync(ticketId);
+                        await LoadTicketsAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, "Ошибка удаления билета:\n" + ex.Message,
+                            "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
                 };
                 rowsPanel.Controls.Add(deleteBtn);
 
@@ -155,6 +239,7 @@ namespace CinemaApp.UI
                     Location = new Point(595, rowY),
                     Font = new Font("Segoe UI", 10F)
                 };
+                editBtn.Click += async (s, e) => await ShowEditTicketDialogAsync(ticket);
                 rowsPanel.Controls.Add(editBtn);
 
                 var viewTicketsBtn = new RowActionButton
@@ -164,6 +249,7 @@ namespace CinemaApp.UI
                     Location = new Point(735, rowY),
                     Font = new Font("Segoe UI", 10F)
                 };
+                viewTicketsBtn.Click += (s, e) => OpenTicketInfo(ticket);
                 rowsPanel.Controls.Add(viewTicketsBtn);
 
                 rowY += rowStep;
@@ -171,24 +257,157 @@ namespace CinemaApp.UI
 
             rowsPanel.Height = rowY + 10;
             maxScroll = Math.Max(0, rowsPanel.Height - viewportPanel.Height);
+            scrollY = 0;
+            rowsPanel.Top = 0;
 
-            var backBtn = new PillButton
-            {
-                Text = "Назад",
-                Location = new Point(12, 558),
-                Size = new Size(90, 44),
-                Font = new Font("Segoe UI", 11.5F)
-            };
-            this.Controls.Add(backBtn);
+            rowsPanel.ResumeLayout(true);
+            rowsPanel.BringToFront();
+            rowsPanel.Invalidate();
+        }
 
-            var addTicketBtn = new PillButton
+        private void ClearRowsPanel()
+        {
+            var old = rowsPanel.Controls.Cast<Control>().ToList();
+            rowsPanel.Controls.Clear();
+            foreach (var c in old) c.Dispose();
+        }
+
+        private async Task ShowEditTicketDialogAsync(TicketEditItem ticket)
+        {
+            using var dialog = new TicketDialogForm(
+                "Редактировать билет",
+                ticket.OrderId,
+                ticket.RowNumber,
+                ticket.SeatNumber,
+                ticket.SeatType,
+                ticket.Price,
+                isEdit: true);
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
             {
-                Text = "Добавить билет",
-                Location = new Point(1058, 558),
-                Size = new Size(95, 44),
-                Font = new Font("Segoe UI", 8.5F)
-            };
-            this.Controls.Add(addTicketBtn);
+                try
+                {
+                    await TicketEditRepository.UpdateTicketAsync(
+                        ticket.Id,
+                        dialog.RowNumber,
+                        dialog.SeatNumber,
+                        dialog.SeatType,
+                        dialog.Price);
+
+                    await LoadTicketsAsync();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Ошибка сохранения билета:\n" + ex.Message,
+                        "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private async Task ShowAddTicketDialogAsync()
+        {
+            using var dialog = new TicketDialogForm(
+                "Добавить билет",
+                1,
+                1,
+                1,
+                "Стандарт",
+                0m,
+                isEdit: false);
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                try
+                {
+                    await TicketEditRepository.AddTicketAsync(
+                        dialog.OrderId,
+                        dialog.RowNumber,
+                        dialog.SeatNumber,
+                        dialog.SeatType,
+                        dialog.Price);
+
+                    await LoadTicketsAsync();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Ошибка добавления билета:\n" + ex.Message,
+                        "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void OpenTicketInfo(TicketEditItem ticket)
+        {
+            try
+            {
+                var formType = typeof(TicketInfoForm);
+                var ctors = formType.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
+
+                Form form = null;
+
+                // 1. Конструктор с int (ticketId)
+                var intCtor = ctors.FirstOrDefault(c =>
+                {
+                    var ps = c.GetParameters();
+                    return ps.Length == 1 && ps[0].ParameterType == typeof(int);
+                });
+
+                if (intCtor != null)
+                {
+                    form = (Form)intCtor.Invoke(new object[] { ticket.Id });
+                }
+                else
+                {
+                    // 2. Конструктор без параметров
+                    var emptyCtor = ctors.FirstOrDefault(c => c.GetParameters().Length == 0);
+                    if (emptyCtor != null)
+                        form = (Form)emptyCtor.Invoke(null);
+                    else
+                        form = (Form)Activator.CreateInstance(formType);
+
+                    // Пробуем установить свойства ID, если есть
+                    var idProp = formType.GetProperty("TicketId", BindingFlags.Public | BindingFlags.Instance);
+                    if (idProp != null && idProp.CanWrite && idProp.PropertyType == typeof(int))
+                        idProp.SetValue(form, ticket.Id);
+                }
+
+                if (form != null)
+                    form.Show(this);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this,
+                    $"Информация о билете #{ticket.Id}:\n" +
+                    $"Заказ: {ticket.OrderId}\nПользователь: {ticket.DisplayLogin}\n" +
+                    $"Ряд: {ticket.RowNumber}, Место: {ticket.SeatNumber}\n" +
+                    $"Тип: {ticket.SeatType}\nЦена: {ticket.Price:0.00} ₽\n\n" +
+                    $"(Не удалось открыть TicketInfoForm: {ex.Message})",
+                    "Билет", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private void NavigateBackToAdmin()
+        {
+            var admin = Application.OpenForms
+                .OfType<AdminMenuForm>()
+                .FirstOrDefault(f => !f.IsDisposed);
+
+            if (admin != null)
+            {
+                admin.Show();
+                admin.BringToFront();
+                admin.Activate();
+            }
+            else
+            {
+                admin = new AdminMenuForm();
+                admin.Show();
+            }
+
+            if (Application.OpenForms.Count > 0 && ReferenceEquals(Application.OpenForms[0], this))
+                this.Hide();
+            else
+                this.Close();
         }
 
         protected override void WndProc(ref Message m)
@@ -206,6 +425,138 @@ namespace CinemaApp.UI
             }
             base.WndProc(ref m);
         }
+
+        // ================== ДИАЛОГ ДОБАВЛЕНИЯ / РЕДАКТИРОВАНИЯ БИЛЕТА ==================
+
+        private class TicketDialogForm : Form
+        {
+            private readonly Color PurpleAccent = Color.FromArgb(155, 0, 255);
+            private readonly Color BgColor = Color.FromArgb(28, 28, 28);
+
+            private readonly NumericUpDown _orderNum;
+            private readonly NumericUpDown _rowNum;
+            private readonly NumericUpDown _seatNum;
+            private readonly TextBox _seatTypeBox;
+            private readonly NumericUpDown _priceNum;
+
+            public int OrderId => (int)_orderNum.Value;
+            public int RowNumber => (int)_rowNum.Value;
+            public int SeatNumber => (int)_seatNum.Value;
+            public string SeatType => string.IsNullOrWhiteSpace(_seatTypeBox.Text) ? "Стандарт" : _seatTypeBox.Text.Trim();
+            public decimal Price => _priceNum.Value;
+
+            public TicketDialogForm(string title, int orderId, int rowNumber, int seatNumber,
+                string seatType, decimal price, bool isEdit)
+            {
+                this.Text = title;
+                this.ClientSize = new Size(380, 320);
+                this.StartPosition = FormStartPosition.CenterParent;
+                this.FormBorderStyle = FormBorderStyle.FixedDialog;
+                this.MaximizeBox = false;
+                this.MinimizeBox = false;
+                this.BackColor = BgColor;
+
+                int y = 18;
+
+                AddLabel("Заказ (ID):", 20, y);
+                _orderNum = AddNumeric(160, y, 180, 1, 1000000, orderId);
+                if (isEdit) _orderNum.Enabled = false;
+                y += 40;
+
+                AddLabel("Ряд:", 20, y);
+                _rowNum = AddNumeric(160, y, 180, 1, 100, rowNumber);
+                y += 40;
+
+                AddLabel("Место:", 20, y);
+                _seatNum = AddNumeric(160, y, 180, 1, 1000, seatNumber);
+                y += 40;
+
+                AddLabel("Тип места:", 20, y);
+                _seatTypeBox = new TextBox
+                {
+                    Location = new Point(160, y),
+                    Size = new Size(180, 26),
+                    BackColor = Color.FromArgb(48, 48, 48),
+                    ForeColor = PurpleAccent,
+                    BorderStyle = BorderStyle.FixedSingle,
+                    Text = seatType ?? "Стандарт"
+                };
+                this.Controls.Add(_seatTypeBox);
+                y += 40;
+
+                AddLabel("Цена (₽):", 20, y);
+                _priceNum = new NumericUpDown
+                {
+                    Location = new Point(160, y),
+                    Size = new Size(180, 26),
+                    Minimum = 0,
+                    Maximum = 100000,
+                    DecimalPlaces = 2,
+                    Increment = 10,
+                    Value = Math.Clamp(price, 0, 100000),
+                    BackColor = Color.FromArgb(48, 48, 48),
+                    ForeColor = PurpleAccent
+                };
+                this.Controls.Add(_priceNum);
+                y += 50;
+
+                var okBtn = new Button
+                {
+                    Text = "Сохранить",
+                    Location = new Point(160, y),
+                    Size = new Size(90, 34),
+                    DialogResult = DialogResult.OK,
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = Color.FromArgb(48, 48, 48),
+                    ForeColor = PurpleAccent
+                };
+                var cancelBtn = new Button
+                {
+                    Text = "Отмена",
+                    Location = new Point(260, y),
+                    Size = new Size(80, 34),
+                    DialogResult = DialogResult.Cancel,
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = Color.FromArgb(48, 48, 48),
+                    ForeColor = PurpleAccent
+                };
+                this.Controls.Add(okBtn);
+                this.Controls.Add(cancelBtn);
+                this.AcceptButton = okBtn;
+                this.CancelButton = cancelBtn;
+            }
+
+            private void AddLabel(string text, int x, int y)
+            {
+                this.Controls.Add(new Label
+                {
+                    Text = text,
+                    Location = new Point(x, y + 3),
+                    AutoSize = true,
+                    ForeColor = Color.White,
+                    BackColor = BgColor,
+                    Font = new Font("Segoe UI", 10F)
+                });
+            }
+
+            private NumericUpDown AddNumeric(int x, int y, int width, decimal min, decimal max, decimal value)
+            {
+                var num = new NumericUpDown
+                {
+                    Location = new Point(x, y),
+                    Size = new Size(width, 26),
+                    Minimum = min,
+                    Maximum = max,
+                    Value = Math.Clamp(value, min, max),
+                    BackColor = Color.FromArgb(48, 48, 48),
+                    ForeColor = PurpleAccent
+                };
+                this.Controls.Add(num);
+                return num;
+            }
+        }
+
+        // ================== КАСТОМНЫЕ КОНТРОЛЫ ==================
 
         private class RoundedPanel : Panel
         {
@@ -237,6 +588,9 @@ namespace CinemaApp.UI
             private readonly TextBox innerTextBox;
             private string placeholder = "";
 
+            public event EventHandler TextChanged;
+            public string TextValue => innerTextBox?.Text ?? string.Empty;
+
             public string PlaceholderText
             {
                 get => placeholder;
@@ -258,7 +612,25 @@ namespace CinemaApp.UI
                     Anchor = AnchorStyles.Left | AnchorStyles.Right
                 };
 
-                innerTextBox.TextChanged += (s, e) => Invalidate();
+                innerTextBox.TextChanged += (s, e) =>
+                {
+                    Invalidate();
+                    TextChanged?.Invoke(this, EventArgs.Empty);
+                };
+
+                innerTextBox.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter)
+                    {
+                        e.SuppressKeyPress = true;
+                        TextChanged?.Invoke(this, EventArgs.Empty);
+                    }
+                    else if (e.KeyCode == Keys.Escape)
+                    {
+                        innerTextBox.Text = string.Empty;
+                    }
+                };
+
                 this.Controls.Add(innerTextBox);
                 this.Resize += (s, e) => UpdateLayout();
                 this.Load += (s, e) => UpdateLayout();
@@ -373,6 +745,9 @@ namespace CinemaApp.UI
 
         private class PillButton : Button
         {
+            private bool isHovered;
+            private bool isPressed;
+
             public PillButton()
             {
                 this.SetStyle(
@@ -385,22 +760,58 @@ namespace CinemaApp.UI
 
                 this.FlatStyle = FlatStyle.Flat;
                 this.FlatAppearance.BorderSize = 0;
-                this.BackColor = BgColorStatic;
+                this.BackColor = Color.Transparent;
                 this.ForeColor = Color.FromArgb(155, 0, 255);
                 this.Font = new Font("Segoe UI", 11F);
                 this.Cursor = Cursors.Hand;
                 this.TabStop = false;
             }
 
-            private static Color BgColorStatic => Color.FromArgb(28, 28, 28);
+            protected override void OnMouseEnter(EventArgs e)
+            {
+                base.OnMouseEnter(e);
+                isHovered = true;
+                Invalidate();
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                isHovered = false;
+                isPressed = false;
+                Invalidate();
+            }
+
+            protected override void OnMouseDown(MouseEventArgs mevent)
+            {
+                base.OnMouseDown(mevent);
+                if (mevent.Button == MouseButtons.Left)
+                {
+                    isPressed = true;
+                    Invalidate();
+                }
+            }
+
+            protected override void OnMouseUp(MouseEventArgs mevent)
+            {
+                base.OnMouseUp(mevent);
+                isPressed = false;
+                Invalidate();
+            }
 
             protected override void OnPaint(PaintEventArgs pevent)
             {
                 pevent.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                pevent.Graphics.Clear(BgColorStatic);
+                pevent.Graphics.Clear(this.Parent?.BackColor ?? Color.FromArgb(28, 28, 28));
+
+                Color bgColor = isPressed
+                    ? Color.FromArgb(62, 62, 62)
+                    : isHovered
+                        ? Color.FromArgb(56, 56, 56)
+                        : Color.FromArgb(48, 48, 48);
 
                 using var path = CreateRoundedPath(this.ClientRectangle, this.Height / 2);
-                using var brush = new SolidBrush(Color.FromArgb(48, 48, 48));
+                using var brush = new SolidBrush(bgColor);
                 pevent.Graphics.FillPath(brush, path);
 
                 TextRenderer.DrawText(

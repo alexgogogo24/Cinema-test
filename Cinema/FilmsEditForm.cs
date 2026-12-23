@@ -107,9 +107,29 @@ namespace CinemaApp.UI
             };
             backBtn.Click += (s, e) =>
             {
-                var admin = new AdminMenuForm();
-                admin.Show();
-                this.Close();
+                // Ищем уже существующую форму админ-меню (даже если она скрыта)
+                var admin = Application.OpenForms
+                    .OfType<AdminMenuForm>()
+                    .FirstOrDefault(f => !f.IsDisposed);
+
+                if (admin != null)
+                {
+                    admin.Show();
+                    admin.BringToFront();
+                    admin.Activate();
+                }
+                else
+                {
+                    admin = new AdminMenuForm();
+                    admin.Show();
+                }
+
+                // Скрываем текущую форму, чтобы приложение не завершалось, 
+                // если эта форма оказалась главной/единственной открытой
+                if (Application.OpenForms.Count > 0 && ReferenceEquals(Application.OpenForms[0], this))
+                    this.Hide();
+                else
+                    this.Close();
             };
             this.Controls.Add(backBtn);
 
@@ -291,6 +311,7 @@ namespace CinemaApp.UI
                     if (!this.IsDisposed)
                     {
                         this.Show();
+                        this.BringToFront();
                         await LoadFilmsAsync();
                     }
                 };

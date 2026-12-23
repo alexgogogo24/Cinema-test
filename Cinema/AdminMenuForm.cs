@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Data.SqlClient;
@@ -44,8 +45,12 @@ namespace CinemaApp.UI
                 9.5F);
             staffBtn.Click += (s, e) =>
             {
-                var form = new EmployeesStatusForm();
+                var form = Application.OpenForms.OfType<EmployeesStatusForm>().FirstOrDefault(f => !f.IsDisposed);
+                if (form == null) form = new EmployeesStatusForm();
+
                 form.Show();
+                form.BringToFront();
+                form.Activate();
                 this.Hide();
             };
             this.Controls.Add(staffBtn);
@@ -58,8 +63,12 @@ namespace CinemaApp.UI
                 9.5F);
             filmsBtn.Click += (s, e) =>
             {
-                var form = new FilmsEditForm();
+                var form = Application.OpenForms.OfType<FilmsEditForm>().FirstOrDefault(f => !f.IsDisposed);
+                if (form == null) form = new FilmsEditForm();
+
                 form.Show();
+                form.BringToFront();
+                form.Activate();
                 this.Hide();
             };
             this.Controls.Add(filmsBtn);
@@ -72,8 +81,12 @@ namespace CinemaApp.UI
                 9.5F);
             manageTicketsBtn.Click += (s, e) =>
             {
-                var form = new TicketsEditForm();
+                var form = Application.OpenForms.OfType<TicketsEditForm>().FirstOrDefault(f => !f.IsDisposed);
+                if (form == null) form = new TicketsEditForm();
+
                 form.Show();
+                form.BringToFront();
+                form.Activate();
                 this.Hide();
             };
             this.Controls.Add(manageTicketsBtn);
@@ -86,8 +99,12 @@ namespace CinemaApp.UI
                 9.5F);
             hallsBtn.Click += (s, e) =>
             {
-                var form = new HallsEditForm();
+                var form = Application.OpenForms.OfType<HallsEditForm>().FirstOrDefault(f => !f.IsDisposed);
+                if (form == null) form = new HallsEditForm();
+
                 form.Show();
+                form.BringToFront();
+                form.Activate();
                 this.Hide();
             };
             this.Controls.Add(hallsBtn);
@@ -100,9 +117,24 @@ namespace CinemaApp.UI
                 12F);
             backBtn.Click += (s, e) =>
             {
-                var catalog = new CatalogForm();
-                catalog.Show();
-                this.Close();
+                var catalog = Application.OpenForms.OfType<CatalogForm>().FirstOrDefault(f => !f.IsDisposed);
+                if (catalog != null)
+                {
+                    catalog.Show();
+                    catalog.BringToFront();
+                    catalog.Activate();
+                }
+                else
+                {
+                    catalog = new CatalogForm();
+                    catalog.Show();
+                }
+
+                // Если эта форма является главной/единственной — скрываем, иначе закрываем
+                if (Application.OpenForms.Count > 0 && ReferenceEquals(Application.OpenForms[0], this))
+                    this.Hide();
+                else
+                    this.Close();
             };
             this.Controls.Add(backBtn);
         }

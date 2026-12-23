@@ -1,7 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Cinema;
 
 namespace CinemaApp.UI
 {
@@ -11,8 +15,29 @@ namespace CinemaApp.UI
         private readonly Color BgColor = Color.FromArgb(28, 28, 28);
         private readonly Color InputBg = Color.FromArgb(48, 48, 48);
 
-        public MovieEditForm()
+        private readonly int _initialMovieId;
+
+        private ComboBox _movieSelector;
+        private Panel posterBox;
+        private RoundedInputBox genreInput;
+        private RoundedInputBox durationInput;
+        private RoundedInputBox titleInput;
+        private RoundedInputBox yearInput;
+        private MultilineRoundedInputBox descriptionInput;
+        private PillButton backButton;
+        private PillButton acceptButton;
+
+        private MovieEditModel _currentMovie;
+        private bool _suppressSelectionChanged;
+
+        public MovieEditForm() : this(0)
         {
+        }
+
+        public MovieEditForm(int movieId)
+        {
+            _initialMovieId = movieId;
+
             this.Text = "Папина кассета — Редакция фильма";
             this.AutoScaleMode = AutoScaleMode.None;
             this.ClientSize = new Size(1170, 650);
@@ -23,6 +48,12 @@ namespace CinemaApp.UI
             this.DoubleBuffered = true;
 
             InitializeUI();
+        }
+
+        public int MovieId
+        {
+            get => _initialMovieId;
+            set { /* значение задаётся через конструктор */ }
         }
 
         private void InitializeUI()
@@ -38,24 +69,49 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(headerLabel);
 
-            var posterBox = new Panel
+            var selectLabel = new Label
+            {
+                Text = "Фильм:",
+                Font = new Font("Segoe UI", 11F),
+                ForeColor = Color.White,
+                BackColor = BgColor,
+                AutoSize = true,
+                Location = new Point(230, 23)
+            };
+            this.Controls.Add(selectLabel);
+
+            _movieSelector = new ComboBox
+            {
+                Location = new Point(305, 20),
+                Size = new Size(360, 32),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = InputBg,
+                ForeColor = PurpleAccent,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11F)
+            };
+            _movieSelector.SelectedIndexChanged += MovieSelector_SelectedIndexChanged;
+            this.Controls.Add(_movieSelector);
+
+            posterBox = new Panel
             {
                 Location = new Point(60, 60),
                 Size = new Size(290, 350),
-                BackColor = Color.FromArgb(145, 0, 255)
+                BackColor = Color.FromArgb(145, 0, 255),
+                BackgroundImageLayout = ImageLayout.Stretch
             };
             this.Controls.Add(posterBox);
 
-            var genreInput = new RoundedInputBox
+            genreInput = new RoundedInputBox
             {
-                PlaceholderText = "Жанр",
+                PlaceholderText = "Жанр (через ;)",
                 Location = new Point(60, 432),
                 Size = new Size(290, 42),
                 Font = new Font("Segoe UI", 12F)
             };
             this.Controls.Add(genreInput);
 
-            var durationInput = new RoundedInputBox
+            durationInput = new RoundedInputBox
             {
                 PlaceholderText = "Длительность",
                 Location = new Point(60, 486),
@@ -64,7 +120,7 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(durationInput);
 
-            var titleInput = new RoundedInputBox
+            titleInput = new RoundedInputBox
             {
                 PlaceholderText = "Название",
                 Location = new Point(440, 60),
@@ -73,7 +129,7 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(titleInput);
 
-            var yearInput = new RoundedInputBox
+            yearInput = new RoundedInputBox
             {
                 PlaceholderText = "Год",
                 Location = new Point(440, 112),
@@ -82,7 +138,7 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(yearInput);
 
-            var descriptionInput = new MultilineRoundedInputBox
+            descriptionInput = new MultilineRoundedInputBox
             {
                 PlaceholderText = "Описание",
                 Location = new Point(440, 166),
@@ -91,34 +147,260 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(descriptionInput);
 
-            var backButton = new PillButton
+            backButton = new PillButton
             {
                 Text = "Назад",
                 Location = new Point(18, 560),
                 Size = new Size(130, 56),
                 Font = new Font("Segoe UI", 14F)
             };
+            backButton.Click += BackButton_Click;
             this.Controls.Add(backButton);
 
-            var acceptButton = new PillButton
+            acceptButton = new PillButton
             {
                 Text = "Принять",
                 Location = new Point(1022, 560),
                 Size = new Size(130, 56),
                 Font = new Font("Segoe UI", 14F)
             };
+            acceptButton.Click += AcceptButton_Click;
             this.Controls.Add(acceptButton);
         }
+
+        protected override async void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            await LoadMoviesListAsync(_initialMovieId);
+        }
+
+        private async Task LoadMoviesListAsync(int selectMovieId = 0)
+        {
+            try
+            {
+                var movies = await MovieEditService.GetMoviesForSelectionAsync();
+
+                _suppressSelectionChanged = true;
+                _movieSelector.Items.Clear();
+
+                MovieSelectionItem toSelect = null;
+
+                foreach (var m in movies)
+                {
+                    _movieSelector.Items.Add(m);
+                    if (m.Id == selectMovieId)
+                        toSelect = m;
+                }
+
+                if (_movieSelector.Items.Count == 0)
+                {
+                    MessageBox.Show(this, "В базе данных нет фильмов для редактирования.",
+                        "Редакция фильма", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    _suppressSelectionChanged = false;
+                    return;
+                }
+
+                _movieSelector.SelectedItem = toSelect ?? _movieSelector.Items[0];
+                _suppressSelectionChanged = false;
+
+                if (_movieSelector.SelectedItem is MovieSelectionItem selected)
+                    await LoadMovieDetailsAsync(selected.Id);
+            }
+            catch (Exception ex)
+            {
+                _suppressSelectionChanged = false;
+                MessageBox.Show(this, "Ошибка загрузки списка фильмов:\n" + ex.Message,
+                    "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private async void MovieSelector_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_suppressSelectionChanged) return;
+
+            if (_movieSelector.SelectedItem is MovieSelectionItem selected)
+                await LoadMovieDetailsAsync(selected.Id);
+        }
+
+        private async Task LoadMovieDetailsAsync(int movieId)
+        {
+            try
+            {
+                var movie = await MovieEditService.GetMovieForEditAsync(movieId);
+                if (movie == null)
+                {
+                    MessageBox.Show(this, "Фильм не найден в базе данных.",
+                        "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                _currentMovie = movie;
+
+                titleInput.Text = movie.Title ?? string.Empty;
+                genreInput.Text = movie.Genres ?? string.Empty;
+                durationInput.Text = movie.DurationMin > 0 ? movie.DurationMin.ToString() : string.Empty;
+                yearInput.Text = movie.ReleaseYear.HasValue ? movie.ReleaseYear.Value.ToString() : string.Empty;
+                descriptionInput.Text = movie.Description ?? string.Empty;
+
+                posterBox.BackgroundImage?.Dispose();
+                posterBox.BackgroundImage = null;
+
+                var local = PosterService.TryLoadLocalPoster(movie.Id);
+                if (local != null)
+                {
+                    posterBox.BackgroundImage = local;
+                }
+                else if (!string.IsNullOrWhiteSpace(movie.PosterUrl))
+                {
+                    _ = LoadPosterFromUrlAsync(movie.Id, movie.PosterUrl);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Ошибка загрузки данных фильма:\n" + ex.Message,
+                    "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private async Task LoadPosterFromUrlAsync(int movieId, string posterUrl)
+        {
+            var img = await PosterService.LoadFromUrlAsync(posterUrl);
+            if (this.IsDisposed || posterBox.IsDisposed || img == null) return;
+            posterBox.BackgroundImage = img;
+        }
+
+        private async void AcceptButton_Click(object sender, EventArgs e)
+        {
+            if (_currentMovie == null)
+            {
+                MessageBox.Show(this, "Сначала выберите фильм для редактирования.",
+                    "Редакция фильма", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var newTitle = titleInput.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(newTitle))
+            {
+                MessageBox.Show(this, "Введите название фильма.",
+                    "Редакция фильма", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!int.TryParse(durationInput.Text?.Trim(), out int duration) || duration <= 0)
+            {
+                MessageBox.Show(this, "Введите корректную длительность (целое число минут).",
+                    "Редакция фильма", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            int? releaseYear = null;
+            var yearText = yearInput.Text?.Trim();
+            if (!string.IsNullOrWhiteSpace(yearText))
+            {
+                if (!int.TryParse(yearText, out int parsedYear) || parsedYear < 1880 || parsedYear > 2100)
+                {
+                    MessageBox.Show(this, "Введите корректный год (например, 2024).",
+                        "Редакция фильма", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                releaseYear = parsedYear;
+            }
+
+            acceptButton.Enabled = false;
+            try
+            {
+                _currentMovie.Title = newTitle;
+                _currentMovie.Genres = genreInput.Text?.Trim();
+                _currentMovie.DurationMin = duration;
+                _currentMovie.ReleaseYear = releaseYear;
+                _currentMovie.Description = descriptionInput.Text?.Trim();
+
+                await MovieEditService.SaveMovieAsync(_currentMovie);
+
+                MessageBox.Show(this, "Изменения успешно сохранены в БД и Excel.",
+                    "Редакция фильма", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                await LoadMoviesListAsync(_currentMovie.Id);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Ошибка сохранения фильма:\n" + ex.Message,
+                    "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                acceptButton.Enabled = true;
+            }
+        }
+
+        // ================== ИСПРАВЛЕННАЯ КНОПКА НАЗАД ==================
+        private void BackButton_Click(object sender, EventArgs e)
+        {
+            // Проверяем, является ли текущая форма единственной открытой (запущена как главная)
+            bool isMainForm = Application.OpenForms.Count <= 1;
+
+            // 1. Ищем уже существующую FilmsEditForm (даже если она скрыта)
+            var filmsForm = Application.OpenForms
+                .OfType<FilmsEditForm>()
+                .FirstOrDefault(f => !f.IsDisposed);
+
+            if (filmsForm != null)
+            {
+                filmsForm.Show();
+                filmsForm.BringToFront();
+                filmsForm.Activate();
+            }
+            else
+            {
+                // 2. Если FilmsEditForm нет — ищем AdminMenuForm
+                var adminForm = Application.OpenForms
+                    .OfType<AdminMenuForm>()
+                    .FirstOrDefault(f => !f.IsDisposed);
+
+                if (adminForm != null)
+                {
+                    adminForm.Show();
+                    adminForm.BringToFront();
+                    adminForm.Activate();
+                }
+                else
+                {
+                    // 3. Если ничего нет — создаём FilmsEditForm
+                    filmsForm = new FilmsEditForm();
+                    filmsForm.Show();
+                }
+            }
+
+            // 4. Закрываем или скрываем текущую форму
+            if (isMainForm)
+                this.Hide(); // чтобы не завершить процесс, если форма запущена как главная
+            else
+                this.Close();
+        }
+
+        // ================== КАСТОМНЫЕ ПОЛЯ ВВОДА ==================
 
         private class RoundedInputBox : UserControl
         {
             private readonly TextBox innerTextBox;
             private readonly Label placeholderLabel;
 
+            public event EventHandler TextChanged;
+
             public string PlaceholderText
             {
                 get => placeholderLabel.Text;
                 set => placeholderLabel.Text = value;
+            }
+
+            public override string Text
+            {
+                get => innerTextBox?.Text ?? string.Empty;
+                set
+                {
+                    if (innerTextBox != null)
+                        innerTextBox.Text = value ?? string.Empty;
+                }
             }
 
             public RoundedInputBox()
@@ -148,6 +430,7 @@ namespace CinemaApp.UI
                 innerTextBox.TextChanged += (s, e) =>
                 {
                     placeholderLabel.Visible = string.IsNullOrEmpty(innerTextBox.Text);
+                    TextChanged?.Invoke(this, EventArgs.Empty);
                 };
                 placeholderLabel.Click += (s, e) => innerTextBox.Focus();
 
@@ -176,10 +459,22 @@ namespace CinemaApp.UI
             private readonly TextBox innerTextBox;
             private readonly Label placeholderLabel;
 
+            public event EventHandler TextChanged;
+
             public string PlaceholderText
             {
                 get => placeholderLabel.Text;
                 set => placeholderLabel.Text = value;
+            }
+
+            public override string Text
+            {
+                get => innerTextBox?.Text ?? string.Empty;
+                set
+                {
+                    if (innerTextBox != null)
+                        innerTextBox.Text = value ?? string.Empty;
+                }
             }
 
             public MultilineRoundedInputBox()
@@ -214,6 +509,7 @@ namespace CinemaApp.UI
                 innerTextBox.TextChanged += (s, e) =>
                 {
                     placeholderLabel.Visible = string.IsNullOrEmpty(innerTextBox.Text);
+                    TextChanged?.Invoke(this, EventArgs.Empty);
                 };
                 placeholderLabel.Click += (s, e) => innerTextBox.Focus();
 
