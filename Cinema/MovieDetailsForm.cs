@@ -137,7 +137,14 @@ namespace CinemaApp.UI
             };
             buyBtn.Click += (s, e) =>
             {
-                var buyForm = new BuyTicketForm();
+                if (UserSession.IsGuest || UserSession.UserId <= 0)
+                {
+                    MessageBox.Show(this, "Для покупки билета войдите в аккаунт.", "Покупка билета",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                var buyForm = new BuyTicketForm(_movieId);
                 buyForm.Show();
                 this.Hide();
             };
@@ -179,7 +186,6 @@ namespace CinemaApp.UI
                 this.Text = $"Папина кассета — {movie.Title}";
                 titleLabel.Text = movie.Title;
 
-                // Выводим год выпуска (если есть), длительность, рейтинг и оценку
                 var yearPart = movie.ReleaseYear.HasValue ? $"{movie.ReleaseYear} г.  |  " : "";
                 infoLabel.Text = $"{yearPart}{movie.DurationMin} мин  |  {movie.AgeRating}  |  ★ {movie.AvgRating:0.0}";
 
@@ -202,14 +208,12 @@ namespace CinemaApp.UI
                     }
                 }
 
-                // Если локальный постер не был передан — пробуем найти локально
                 if (posterBox.Image == null)
                 {
                     var local = PosterService.TryLoadLocalPoster(movie.Id);
                     if (local != null) posterBox.Image = local;
                 }
 
-                // Асинхронно пробуем ссылку из БД
                 _ = LoadRemotePosterAsync(movie);
             }
             catch (Exception ex)

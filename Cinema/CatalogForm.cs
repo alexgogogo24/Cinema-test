@@ -69,11 +69,9 @@ namespace CinemaApp.UI
             AttachSearchEvents(_searchBox);
             this.Controls.Add(_searchBox);
 
-            // Кнопка профиля / аккаунта
             _profileBtn = new AvatarButton { Location = new Point(1185, 10) };
             _profileBtn.Click += ProfileBtn_Click;
 
-            // Если зашёл гость — кнопка аккаунта не работает (отключена)
             if (UserSession.IsGuest || UserSession.UserId <= 0)
                 _profileBtn.Enabled = false;
 
@@ -169,14 +167,24 @@ namespace CinemaApp.UI
             };
             viewportPanel.Controls.Add(gridPanel);
 
-            var ticketsBtn = new PillButton
+            // Кнопка «Просмотр билетов» — только для администратора (2) и кассира (3)
+            if (UserSession.RoleId == 2 || UserSession.RoleId == 3)
             {
-                Text = "Просмотр билетов",
-                Location = new Point(1095, 680),
-                Size = new Size(170, 48),
-                Font = new Font("Segoe UI", 10F)
-            };
-            this.Controls.Add(ticketsBtn);
+                var ticketsBtn = new PillButton
+                {
+                    Text = "Просмотр билетов",
+                    Location = new Point(1095, 680),
+                    Size = new Size(170, 48),
+                    Font = new Font("Segoe UI", 10F)
+                };
+                ticketsBtn.Click += (s, e) =>
+                {
+                    var ticketsForm = new TicketsEditForm();
+                    ticketsForm.Show();
+                    this.Hide();
+                };
+                this.Controls.Add(ticketsBtn);
+            }
         }
 
         // ================== КНОПКА АККАУНТА ==================

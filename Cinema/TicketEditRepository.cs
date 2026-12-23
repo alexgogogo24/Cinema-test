@@ -14,8 +14,18 @@ namespace Cinema
             return ApiClient.GetAsync<List<TicketEditItem>>(url);
         }
 
-        public static Task DeleteTicketAsync(int ticketId)
-            => ApiClient.DeleteAsync($"api/tickets/{ticketId}");
+        public static Task AddTicketAsync(int orderId, int rowNumber, int seatNumber,
+            string seatType, decimal price)
+        {
+            return ApiClient.PostAsync("api/tickets", new
+            {
+                OrderId = orderId,
+                RowNumber = rowNumber,
+                SeatNumber = seatNumber,
+                SeatType = seatType ?? "Стандарт",
+                Price = price
+            });
+        }
 
         public static Task UpdateTicketAsync(int ticketId, int rowNumber, int seatNumber,
             string seatType, decimal price)
@@ -30,17 +40,7 @@ namespace Cinema
             });
         }
 
-        public static Task AddTicketAsync(int orderId, int rowNumber, int seatNumber,
-            string seatType, decimal price)
-        {
-            return ApiClient.PostAsync("api/tickets", new
-            {
-                OrderId = orderId,
-                RowNumber = rowNumber,
-                SeatNumber = seatNumber,
-                SeatType = seatType,
-                Price = price
-            });
-        }
+        public static Task DeleteTicketAsync(int ticketId)
+            => ApiClient.DeleteAsync($"api/tickets/{ticketId}");
     }
 }

@@ -136,8 +136,10 @@ namespace CinemaApp.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Ошибка загрузки билетов из БД:\n" + ex.Message,
-                    "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "Ошибка загрузки билетов из API:\n" + ex.Message,
+                    "Ошибка API", MessageBoxButtons.OK, MessageBoxIcon.Error);
+
+                PopulateRows(new List<TicketEditItem>());
             }
         }
 
@@ -228,7 +230,7 @@ namespace CinemaApp.UI
                     catch (Exception ex)
                     {
                         MessageBox.Show(this, "Ошибка удаления билета:\n" + ex.Message,
-                            "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            "Ошибка API", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 };
                 rowsPanel.Controls.Add(deleteBtn);
@@ -300,7 +302,7 @@ namespace CinemaApp.UI
                 catch (Exception ex)
                 {
                     MessageBox.Show(this, "Ошибка сохранения билета:\n" + ex.Message,
-                        "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        "Ошибка API", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
@@ -332,7 +334,7 @@ namespace CinemaApp.UI
                 catch (Exception ex)
                 {
                     MessageBox.Show(this, "Ошибка добавления билета:\n" + ex.Message,
-                        "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        "Ошибка API", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
@@ -343,48 +345,66 @@ namespace CinemaApp.UI
             {
                 var formType = typeof(TicketInfoForm);
                 var ctors = formType.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
-
                 Form form = null;
 
-                // 1. Конструктор с int (ticketId)
-                var intCtor = ctors.FirstOrDefault(c =>
+                // 1) Приоритет — админский конструктор TicketInfoForm(TicketEditItem)
+                var editCtor = ctors.FirstOrDefault(c =>
                 {
                     var ps = c.GetParameters();
-                    return ps.Length == 1 && ps[0].ParameterType == typeof(int);
+                    return ps.Length == 1 && ps[0].ParameterType == typeof(TicketEditItem);
                 });
 
-                if (intCtor != null)
+                if (editCtor != null)
                 {
-                    form = (Form)intCtor.Invoke(new object[] { ticket.Id });
+                    form = (Form)editCtor.Invoke(new object[] { ticket });
                 }
                 else
                 {
-                    // 2. Конструктор без параметров
+                    // 2) Fallback — пустой конструктор + свойство AdminTicket
                     var emptyCtor = ctors.FirstOrDefault(c => c.GetParameters().Length == 0);
                     if (emptyCtor != null)
+                    {
                         form = (Form)emptyCtor.Invoke(null);
-                    else
-                        form = (Form)Activator.CreateInstance(formType);
-
-                    // Пробуем установить свойства ID, если есть
-                    var idProp = formType.GetProperty("TicketId", BindingFlags.Public | BindingFlags.Instance);
-                    if (idProp != null && idProp.CanWrite && idProp.PropertyType == typeof(int))
-                        idProp.SetValue(form, ticket.Id);
+                        var adminProp = formType.GetProperty("AdminTicket",
+                            BindingFlags.Public | BindingFlags.Instance);
+                        if (adminProp != null && adminProp.CanWrite &&
+                            adminProp.PropertyType == typeof(TicketEditItem))
+                        {
+                            adminProp.SetValue(form, ticket);
+                        }
+                    }
                 }
 
                 if (form != null)
+                {
                     form.Show(this);
+                    return;
+                }
+
+                ShowTicketInfoFallback(ticket);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this,
-                    $"Информация о билете #{ticket.Id}:\n" +
-                    $"Заказ: {ticket.OrderId}\nПользователь: {ticket.DisplayLogin}\n" +
-                    $"Ряд: {ticket.RowNumber}, Место: {ticket.SeatNumber}\n" +
-                    $"Тип: {ticket.SeatType}\nЦена: {ticket.Price:0.00} ₽\n\n" +
-                    $"(Не удалось открыть TicketInfoForm: {ex.Message})",
-                    "Билет", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowTicketInfoFallback(ticket, ex.Message);
             }
+        }
+
+        private void ShowTicketInfoFallback(TicketEditItem t, string error = null)
+        {
+            var msg =
+                $"Билет #{t.Id}\n" +
+                $"Заказ: #{t.OrderId}\n" +
+                $"Логин: {(string.IsNullOrWhiteSpace(t.Login) ? "—" : t.Login)}\n" +
+                $"ФИО: {(string.IsNullOrWhiteSpace(t.FullName) ? "—" : t.FullName)}\n" +
+                $"Ряд: {t.RowNumber}, Место: {t.SeatNumber}\n" +
+                $"Тип: {t.SeatType}\n" +
+                $"Цена: {t.Price:0.00} ₽";
+
+            if (!string.IsNullOrEmpty(error))
+                msg += $"\n\n(Не удалось открыть TicketInfoForm: {error})";
+
+            MessageBox.Show(this, msg, "Информация о билете",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void NavigateBackToAdmin()
@@ -589,13 +609,34 @@ namespace CinemaApp.UI
             private readonly TextBox innerTextBox;
             private string placeholder = "";
 
-            public event EventHandler TextChanged;
-            public string TextValue => innerTextBox?.Text ?? string.Empty;
-
             public string PlaceholderText
             {
                 get => placeholder;
                 set { placeholder = value; Invalidate(); }
+            }
+
+            // Добавлено свойство TextValue, которого не хватало:
+            public string TextValue
+            {
+                get => innerTextBox?.Text ?? string.Empty;
+                set
+                {
+                    if (innerTextBox != null && innerTextBox.Text != (value ?? string.Empty))
+                        innerTextBox.Text = value ?? string.Empty;
+                    Invalidate();
+                }
+            }
+
+            public override string Text
+            {
+                get => innerTextBox?.Text ?? base.Text;
+                set
+                {
+                    base.Text = value;
+                    if (innerTextBox != null && innerTextBox.Text != (value ?? string.Empty))
+                        innerTextBox.Text = value ?? string.Empty;
+                    Invalidate();
+                }
             }
 
             public RoundedTextBox()
@@ -613,23 +654,11 @@ namespace CinemaApp.UI
                     Anchor = AnchorStyles.Left | AnchorStyles.Right
                 };
 
+                // Важно: пробрасываем TextChanged наружу, чтобы работал _searchBox.TextChanged
                 innerTextBox.TextChanged += (s, e) =>
                 {
+                    OnTextChanged(EventArgs.Empty);
                     Invalidate();
-                    TextChanged?.Invoke(this, EventArgs.Empty);
-                };
-
-                innerTextBox.KeyDown += (s, e) =>
-                {
-                    if (e.KeyCode == Keys.Enter)
-                    {
-                        e.SuppressKeyPress = true;
-                        TextChanged?.Invoke(this, EventArgs.Empty);
-                    }
-                    else if (e.KeyCode == Keys.Escape)
-                    {
-                        innerTextBox.Text = string.Empty;
-                    }
                 };
 
                 this.Controls.Add(innerTextBox);
@@ -687,29 +716,13 @@ namespace CinemaApp.UI
                 this.TabStop = false;
             }
 
-            protected override void OnMouseEnter(EventArgs e)
-            {
-                base.OnMouseEnter(e);
-                isHovered = true;
-                Invalidate();
-            }
-
-            protected override void OnMouseLeave(EventArgs e)
-            {
-                base.OnMouseLeave(e);
-                isHovered = false;
-                isPressed = false;
-                Invalidate();
-            }
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); isHovered = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); isHovered = false; isPressed = false; Invalidate(); }
 
             protected override void OnMouseDown(MouseEventArgs mevent)
             {
                 base.OnMouseDown(mevent);
-                if (mevent.Button == MouseButtons.Left)
-                {
-                    isPressed = true;
-                    Invalidate();
-                }
+                if (mevent.Button == MouseButtons.Left) { isPressed = true; Invalidate(); }
             }
 
             protected override void OnMouseUp(MouseEventArgs mevent)
@@ -768,29 +781,13 @@ namespace CinemaApp.UI
                 this.TabStop = false;
             }
 
-            protected override void OnMouseEnter(EventArgs e)
-            {
-                base.OnMouseEnter(e);
-                isHovered = true;
-                Invalidate();
-            }
-
-            protected override void OnMouseLeave(EventArgs e)
-            {
-                base.OnMouseLeave(e);
-                isHovered = false;
-                isPressed = false;
-                Invalidate();
-            }
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); isHovered = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); isHovered = false; isPressed = false; Invalidate(); }
 
             protected override void OnMouseDown(MouseEventArgs mevent)
             {
                 base.OnMouseDown(mevent);
-                if (mevent.Button == MouseButtons.Left)
-                {
-                    isPressed = true;
-                    Invalidate();
-                }
+                if (mevent.Button == MouseButtons.Left) { isPressed = true; Invalidate(); }
             }
 
             protected override void OnMouseUp(MouseEventArgs mevent)

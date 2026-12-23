@@ -1,121 +1,298 @@
 ﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Extensions.Configuration;
+using Cinema;
+using Cinema.Shared;
 
 namespace CinemaApp.UI
 {
-    public class UserTicketsForm : Form
+    public class UserForm : Form
     {
-        public UserTicketsForm()
+        private readonly Color PurpleAccent = Color.FromArgb(155, 0, 255);
+        private readonly Color BgColor = Color.FromArgb(28, 28, 28);
+        private readonly Color PanelColor = Color.FromArgb(42, 42, 42);
+
+        private readonly int _userId;
+
+        private Label _loginValue;
+        private Label _fullNameValue;
+        private Label _emailValue;
+        private Label _phoneValue;
+        private Label _roleValue;
+        private Label _bonusCardValue;
+        private Label _bonusLevelValue;
+        private Label _regDateValue;
+
+        public int UserId
         {
-            this.Text = "Папина кассета — Билеты и отзывы";
+            get => _userId;
+            set { }
+        }
+
+        public UserForm() : this(0) { }
+
+        public UserForm(int userId)
+        {
+            _userId = userId > 0 ? userId : UserSession.UserId;
+
+            this.Text = "Папина кассета — Профиль";
             this.AutoScaleMode = AutoScaleMode.None;
-            this.ClientSize = new Size(1000, 560);
+            this.ClientSize = new Size(900, 560);
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(28, 28, 28);
+            this.BackColor = BgColor;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
             this.DoubleBuffered = true;
 
-            LoadBackground("Frame 26.png");
+            InitializeUI();
+        }
 
+        private void InitializeUI()
+        {
             var titleLabel = new Label
             {
                 Text = "Папина кассета",
-                Font = new Font("Segoe UI", 17F),
-                ForeColor = Color.FromArgb(155, 0, 255),
-                BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 15F),
+                ForeColor = PurpleAccent,
+                BackColor = BgColor,
                 AutoSize = true,
-                Location = new Point(160, 15)
+                Location = new Point(80, 10)
             };
             this.Controls.Add(titleLabel);
 
-            var ticketsReviewsBtn = CreatePillButton(
-                "Билеты и отзывы",
-                new Point(230, 80),
-                new Size(550, 72),
-                9.5F);
-            this.Controls.Add(ticketsReviewsBtn);
+            var mainPanel = new RoundedPanel
+            {
+                Location = new Point(125, 50),
+                Size = new Size(655, 430),
+                BackColor = PanelColor,
+                CornerRadius = 18
+            };
+            this.Controls.Add(mainPanel);
 
-            var backBtn = CreatePillButton(
-                "Назад",
-                new Point(12, 495),
-                new Size(90, 45),
-                12F);
+            int y = 25;
+            int step = 46;
+
+            AddRow(mainPanel, "Логин:", ref y, step, out _loginValue);
+            AddRow(mainPanel, "ФИО:", ref y, step, out _fullNameValue);
+            AddRow(mainPanel, "Email:", ref y, step, out _emailValue);
+            AddRow(mainPanel, "Телефон:", ref y, step, out _phoneValue);
+            AddRow(mainPanel, "Роль:", ref y, step, out _roleValue);
+            AddRow(mainPanel, "Бонусная карта:", ref y, step, out _bonusCardValue);
+            AddRow(mainPanel, "Уровень карты:", ref y, step, out _bonusLevelValue);
+            AddRow(mainPanel, "Дата регистрации:", ref y, step, out _regDateValue);
+
+            var backBtn = new PillButton
+            {
+                Text = "Назад",
+                Location = new Point(12, 495),
+                Size = new Size(90, 45),
+                Font = new Font("Segoe UI", 11F)
+            };
+            backBtn.Click += (s, e) => NavigateBack();
             this.Controls.Add(backBtn);
         }
 
-        private void LoadBackground(string fileName)
+        private void AddRow(Control parent, string caption, ref int y, int step, out Label valueLabel)
         {
-            string directPath = Path.Combine(Application.StartupPath, fileName);
-            if (TryLoadImage(directPath)) return;
-
-            string resPath = Path.Combine(Application.StartupPath, "Resources", fileName);
-            if (TryLoadImage(resPath)) return;
-
-            DirectoryInfo dir = new DirectoryInfo(Application.StartupPath);
-            for (int i = 0; i < 5 && dir != null; i++)
+            var captionLabel = new Label
             {
-                string candidate = Path.Combine(dir.FullName, fileName);
-                if (TryLoadImage(candidate)) return;
+                Text = caption,
+                Font = new Font("Segoe UI", 11F),
+                ForeColor = Color.FromArgb(200, 200, 200),
+                BackColor = PanelColor,
+                AutoSize = false,
+                Size = new Size(180, 30),
+                Location = new Point(25, y),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            parent.Controls.Add(captionLabel);
 
-                string candidateRes = Path.Combine(dir.FullName, "Resources", fileName);
-                if (TryLoadImage(candidateRes)) return;
+            valueLabel = new Label
+            {
+                Text = "—",
+                Font = new Font("Segoe UI", 11F),
+                ForeColor = PurpleAccent,
+                BackColor = PanelColor,
+                AutoSize = false,
+                Size = new Size(410, 30),
+                Location = new Point(215, y),
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true
+            };
+            parent.Controls.Add(valueLabel);
 
-                dir = dir.Parent;
-            }
-
-            string cwdPath = Path.Combine(Directory.GetCurrentDirectory(), fileName);
-            TryLoadImage(cwdPath);
+            y += step;
         }
 
-        private bool TryLoadImage(string path)
+        protected override async void OnLoad(EventArgs e)
         {
-            if (!File.Exists(path)) return false;
+            base.OnLoad(e);
+            await LoadProfileAsync();
+        }
+
+        private async Task LoadProfileAsync()
+        {
+            if (_userId <= 0)
+            {
+                MessageBox.Show(this, "Требуется вход в аккаунт.", "Профиль",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
             try
             {
-                byte[] bytes = File.ReadAllBytes(path);
-                using var ms = new MemoryStream(bytes);
-                this.BackgroundImage = Image.FromStream(ms);
-                this.BackgroundImageLayout = ImageLayout.Stretch;
-                return true;
+                var profile = await UserProfileRepository.GetAsync(_userId);
+                if (profile == null)
+                {
+                    MessageBox.Show(this, "Профиль пользователя не найден.", "Профиль",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                _loginValue.Text = profile.Login ?? "—";
+                _fullNameValue.Text = profile.FullName ?? "—";
+                _emailValue.Text = profile.Email ?? "—";
+                _phoneValue.Text = string.IsNullOrWhiteSpace(profile.Phone) ? "—" : profile.Phone;
+                _roleValue.Text = string.IsNullOrWhiteSpace(profile.RoleName) ? "—" : profile.RoleName;
+                _bonusCardValue.Text = string.IsNullOrWhiteSpace(profile.BonusCard) ? "—" : profile.BonusCard;
+                _bonusLevelValue.Text = string.IsNullOrWhiteSpace(profile.BonusLevelName) ? "—" : profile.BonusLevelName;
+                _regDateValue.Text = profile.RegistrationDate.HasValue
+                    ? profile.RegistrationDate.Value.ToString("dd.MM.yyyy")
+                    : "—";
             }
-            catch
+            catch (Exception ex)
             {
-                return false;
+                MessageBox.Show(this,
+                    "Ошибка загрузки профиля с сервера API:\n" + ex.Message,
+                    "Ошибка API", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
-        private PillButton CreatePillButton(string text, Point location, Size size, float fontSize)
+        private void NavigateBack()
         {
-            var btn = new PillButton
+            var parent = Application.OpenForms.OfType<UserTicketsForm>().FirstOrDefault(f => !f.IsDisposed);
+
+            if (parent != null)
             {
-                Text = text,
-                Location = location,
-                Size = size,
-                Font = new Font("Segoe UI", fontSize)
-            };
+                parent.Show();
+                parent.BringToFront();
+                parent.Activate();
+            }
+            else
+            {
+                parent = new UserTicketsForm();
+                parent.Show();
+            }
 
-            ApplyRoundedRegion(btn);
-            btn.Resize += (s, e) => ApplyRoundedRegion(btn);
-            return btn;
+            if (Application.OpenForms.Count > 0 && ReferenceEquals(Application.OpenForms[0], this))
+                this.Hide();
+            else
+                this.Close();
         }
 
-        private static void ApplyRoundedRegion(Control ctrl)
+        private class RoundedPanel : Panel
         {
-            if (ctrl.Width <= 0 || ctrl.Height <= 0) return;
-            using var path = GetRoundedPath(ctrl.ClientRectangle, ctrl.Height / 2);
-            ctrl.Region = new Region(path);
+            public int CornerRadius { get; set; } = 18;
+
+            public RoundedPanel()
+            {
+                this.SetStyle(
+                    ControlStyles.AllPaintingInWmPaint |
+                    ControlStyles.UserPaint |
+                    ControlStyles.ResizeRedraw |
+                    ControlStyles.OptimizedDoubleBuffer,
+                    true);
+            }
+
+            protected override void OnResize(EventArgs eventargs)
+            {
+                base.OnResize(eventargs);
+                if (this.Width > 0 && this.Height > 0)
+                {
+                    using var path = CreateRoundedPath(this.ClientRectangle, CornerRadius);
+                    this.Region = new Region(path);
+                }
+            }
         }
 
-        private static GraphicsPath GetRoundedPath(Rectangle rect, int radius)
+        private class PillButton : Button
+        {
+            private bool isHovered;
+            private bool isPressed;
+
+            public PillButton()
+            {
+                this.SetStyle(
+                    ControlStyles.SupportsTransparentBackColor |
+                    ControlStyles.UserPaint |
+                    ControlStyles.OptimizedDoubleBuffer |
+                    ControlStyles.AllPaintingInWmPaint,
+                    true);
+                this.SetStyle(ControlStyles.Selectable, false);
+
+                this.FlatStyle = FlatStyle.Flat;
+                this.FlatAppearance.BorderSize = 0;
+                this.BackColor = Color.Transparent;
+                this.ForeColor = Color.FromArgb(155, 0, 255);
+                this.Font = new Font("Segoe UI", 11F);
+                this.Cursor = Cursors.Hand;
+                this.TabStop = false;
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); isHovered = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); isHovered = false; isPressed = false; Invalidate(); }
+
+            protected override void OnMouseDown(MouseEventArgs mevent)
+            {
+                base.OnMouseDown(mevent);
+                if (mevent.Button == MouseButtons.Left) { isPressed = true; Invalidate(); }
+            }
+
+            protected override void OnMouseUp(MouseEventArgs mevent) { base.OnMouseUp(mevent); isPressed = false; Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs pevent)
+            {
+                pevent.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                pevent.Graphics.Clear(this.Parent?.BackColor ?? Color.FromArgb(28, 28, 28));
+
+                Color bgColor = isPressed
+                    ? Color.FromArgb(62, 62, 62)
+                    : isHovered
+                        ? Color.FromArgb(56, 56, 56)
+                        : Color.FromArgb(48, 48, 48);
+
+                using var path = CreateRoundedPath(this.ClientRectangle, this.Height / 2);
+                using var brush = new SolidBrush(bgColor);
+                pevent.Graphics.FillPath(brush, path);
+
+                TextRenderer.DrawText(
+                    pevent.Graphics,
+                    this.Text,
+                    this.Font,
+                    this.ClientRectangle,
+                    this.ForeColor,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        private static GraphicsPath CreateRoundedPath(Rectangle rect, int radius)
         {
             var path = new GraphicsPath();
-            int d = radius * 2;
+            if (rect.Width <= 0 || rect.Height <= 0)
+                return path;
+
+            int r = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2);
+            int d = r * 2;
+
+            if (d <= 0)
+            {
+                path.AddRectangle(rect);
+                return path;
+            }
+
             path.AddArc(rect.X, rect.Y, d, d, 180, 90);
             path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
             path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);

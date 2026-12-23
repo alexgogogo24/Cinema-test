@@ -5,12 +5,16 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.UseUrls("http://0.0.0.0:5000");
 
-builder.Services.AddControllers()
-    .AddJsonOptions(o =>
-    {
-        o.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
-        o.JsonSerializerOptions.WriteIndented = true;
-    });
+builder.Services.AddControllers(options =>
+{
+    // Отключает автоматическую проверку nullable-полей (чтобы не было 400 из-за BuyerEmail и др.)
+    options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+})
+.AddJsonOptions(o =>
+{
+    o.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
+    o.JsonSerializerOptions.WriteIndented = true;
+});
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -23,6 +27,7 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Логирование запросов в файл api.log
 var logPath = Path.Combine(AppContext.BaseDirectory, "api.log");
 app.Use(async (context, next) =>
 {
@@ -44,7 +49,6 @@ catch (Exception ex)
 
 app.UseCors();
 
-// Swagger включён всегда, а не только в Development
 app.UseSwagger();
 app.UseSwaggerUI();
 

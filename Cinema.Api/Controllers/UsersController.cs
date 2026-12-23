@@ -92,6 +92,34 @@ namespace Cinema.Api.Controllers
                 return StatusCode(500, new { error = "Ошибка регистрации: " + ex.Message });
             }
         }
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<UserProfileDto>> GetProfile(int id)
+        {
+            using var connection = new SqlConnection(DbConnectionFactory.ConnectionString);
+            await connection.OpenAsync();
+
+            const string sql = @"
+        SELECT 
+            u.id AS Id,
+            u.login AS Login,
+            u.email AS Email,
+            u.full_name AS FullName,
+            u.phone AS Phone,
+            u.role_id AS RoleId,
+            ISNULL(r.name, N'') AS RoleName,
+            u.bonus_card AS BonusCard,
+            u.bonus_level_id AS BonusLevelId,
+            ISNULL(bl.name, N'') AS BonusLevelName,
+            u.registration_date AS RegistrationDate
+        FROM dbo.Users u
+        LEFT JOIN dbo.Roles r ON r.id = u.role_id
+        LEFT JOIN dbo.BonusLevels bl ON bl.id = u.bonus_level_id
+        WHERE u.id = @Id";
+
+            var profile = await connection.QueryFirstOrDefaultAsync<UserProfileDto>(sql, new { Id = id });
+            if (profile == null) return NotFound();
+            return Ok(profile);
+        }
     }
 
     public class RegisterRequest

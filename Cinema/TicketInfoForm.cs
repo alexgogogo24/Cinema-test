@@ -1,8 +1,9 @@
-﻿using System;
+﻿using Cinema.Shared;
+using Microsoft.Extensions.Configuration;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using Microsoft.Extensions.Configuration;
 
 namespace CinemaApp.UI
 {
@@ -11,6 +12,17 @@ namespace CinemaApp.UI
         private readonly Color PurpleAccent = Color.FromArgb(155, 0, 255);
         private readonly Color BgColor = Color.FromArgb(28, 28, 28);
         private readonly Color PanelColor = Color.FromArgb(42, 42, 42);
+
+        // Ссылки на value-лейблы (правый столбец)
+        private Label _fioValue;
+        private Label _nickValue;
+        private Label _movieValue;
+        private Label _sessionValue;
+        private Label _priceValue;
+        private Label _classValue;
+
+        // Админские данные (передаются из TicketsEditForm)
+        public TicketEditItem AdminTicket { get; set; }
 
         public TicketInfoForm()
         {
@@ -24,6 +36,13 @@ namespace CinemaApp.UI
             this.DoubleBuffered = true;
 
             InitializeUI();
+        }
+
+        // Конструктор для просмотра из редактора билетов (админ)
+        public TicketInfoForm(TicketEditItem ticket) : this()
+        {
+            AdminTicket = ticket;
+            this.Text = $"Папина кассета — Билет #{ticket.Id}";
         }
 
         private void InitializeUI()
@@ -48,34 +67,17 @@ namespace CinemaApp.UI
             };
             this.Controls.Add(infoPanel);
 
-            string[] lines =
-            {
-                "ФИО",
-                "Ник",
-                "Название фильма",
-                "время сеанса",
-                "Стоимость билета",
-                "класс билета"
-            };
-
-            int textX = 45;
-            int textY = 22;
+            int captionX = 45;
+            int valueX = 280;
+            int y = 22;
             int stepY = 41;
 
-            foreach (string line in lines)
-            {
-                var label = new Label
-                {
-                    Text = line,
-                    Font = new Font("Segoe UI", 12.5F),
-                    ForeColor = PurpleAccent,
-                    BackColor = PanelColor,
-                    AutoSize = true,
-                    Location = new Point(textX, textY)
-                };
-                infoPanel.Controls.Add(label);
-                textY += stepY;
-            }
+            _fioValue = AddInfoRow(infoPanel, "ФИО:", captionX, valueX, ref y, stepY);
+            _nickValue = AddInfoRow(infoPanel, "Ник:", captionX, valueX, ref y, stepY);
+            _movieValue = AddInfoRow(infoPanel, "Название фильма:", captionX, valueX, ref y, stepY);
+            _sessionValue = AddInfoRow(infoPanel, "Время сеанса:", captionX, valueX, ref y, stepY);
+            _priceValue = AddInfoRow(infoPanel, "Стоимость билета:", captionX, valueX, ref y, stepY);
+            _classValue = AddInfoRow(infoPanel, "Класс билета:", captionX, valueX, ref y, stepY);
 
             var backButton = new PillButton
             {
@@ -84,8 +86,65 @@ namespace CinemaApp.UI
                 Size = new Size(115, 58),
                 Font = new Font("Segoe UI", 14F)
             };
+            backButton.Click += (s, e) => this.Close();
             this.Controls.Add(backButton);
         }
+
+        // Создаёт пару «заголовок : значение» и возвращает лейбл значения
+        private static Label AddInfoRow(Panel panel, string caption, int captionX, int valueX, ref int y, int step)
+        {
+            var captionLabel = new Label
+            {
+                Text = caption,
+                Font = new Font("Segoe UI", 12.5F),
+                ForeColor = Color.FromArgb(155, 0, 255),
+                BackColor = panel.BackColor,
+                AutoSize = true,
+                Location = new Point(captionX, y)
+            };
+            panel.Controls.Add(captionLabel);
+
+            var valueLabel = new Label
+            {
+                Text = "—",
+                Font = new Font("Segoe UI", 12.5F),
+                ForeColor = Color.White,
+                BackColor = panel.BackColor,
+                AutoSize = true,
+                Location = new Point(valueX, y)
+            };
+            panel.Controls.Add(valueLabel);
+
+            y += step;
+            return valueLabel;
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+
+            if (AdminTicket != null)
+            {
+                ShowAdminTicketInfo(AdminTicket);
+                return;
+            }
+
+            // Если когда-нибудь появится загрузка по TicketId — здесь
+            // await LoadTicketAsync(TicketId);
+        }
+
+        // Заполняет value-лейблы данными из TicketEditItem
+        private void ShowAdminTicketInfo(TicketEditItem t)
+        {
+            _fioValue.Text = string.IsNullOrWhiteSpace(t.FullName) ? "—" : t.FullName;
+            _nickValue.Text = string.IsNullOrWhiteSpace(t.Login) ? "—" : t.Login;
+            _movieValue.Text = $"Заказ #{t.OrderId}";
+            _sessionValue.Text = $"Ряд {t.RowNumber}, Место {t.SeatNumber}";
+            _priceValue.Text = $"{t.Price:0.00} ₽";
+            _classValue.Text = string.IsNullOrWhiteSpace(t.SeatType) ? "Стандарт" : t.SeatType;
+        }
+
+        // ================== КАСТОМНЫЕ КОНТРОЛЫ ==================
 
         private class RoundedPanel : Panel
         {
@@ -136,29 +195,13 @@ namespace CinemaApp.UI
                 this.TabStop = false;
             }
 
-            protected override void OnMouseEnter(EventArgs e)
-            {
-                base.OnMouseEnter(e);
-                isHovered = true;
-                Invalidate();
-            }
-
-            protected override void OnMouseLeave(EventArgs e)
-            {
-                base.OnMouseLeave(e);
-                isHovered = false;
-                isPressed = false;
-                Invalidate();
-            }
+            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); isHovered = true; Invalidate(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); isHovered = false; isPressed = false; Invalidate(); }
 
             protected override void OnMouseDown(MouseEventArgs mevent)
             {
                 base.OnMouseDown(mevent);
-                if (mevent.Button == MouseButtons.Left)
-                {
-                    isPressed = true;
-                    Invalidate();
-                }
+                if (mevent.Button == MouseButtons.Left) { isPressed = true; Invalidate(); }
             }
 
             protected override void OnMouseUp(MouseEventArgs mevent)
