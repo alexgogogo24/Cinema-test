@@ -55,7 +55,7 @@ dotnet restore
 dotnet run --project Cinema.Api
 ```
 
-Сервер поднимается на `http://192.168.0.16:5000`.  
+Сервер поднимается на `http://0.0.0.0:5000`.  
 Swagger доступен по адресу: `http://localhost:5000/swagger`.
 
 При старте выполняется:
