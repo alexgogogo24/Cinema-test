@@ -29,7 +29,7 @@ namespace Cinema
         {
             var jsonPath = FindAppSettingsPath();
             if (jsonPath == null)
-                return "http://localhost:5000/";
+                return "http://10.0.0.121:5000/";
 
             try
             {
@@ -40,14 +40,14 @@ namespace Cinema
 
                 var url = config["Api:BaseUrl"];
                 if (string.IsNullOrWhiteSpace(url))
-                    return "http://localhost:5000/";
+                    return "http://10.0.0.121:5000/";
 
                 if (!url.EndsWith("/")) url += "/";
                 return url;
             }
             catch
             {
-                return "http://localhost:5000/";
+                return "http://10.0.0.121:5000/";
             }
         }
 
